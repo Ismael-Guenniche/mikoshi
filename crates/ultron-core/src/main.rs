@@ -1,0 +1,150 @@
+use anyhow::{Context, Result};
+use clap::{Parser, Subcommand};
+use std::io::{self, Write};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+use ultron_audio::{build_wakeword, list_input_devices, record_samples, Mic, WakeDetector};
+
+const SAMPLES_DIR: &str = "muestras";
+const MODEL_PATH: &str = "modelos/ultron.rpw";
+
+#[derive(Parser)]
+#[command(name = "ultron", version, about = "Ultron: asistente de voz 24/7")]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Option<Cmd>,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    Micros,
+    Grabar {
+        #[arg(short, long, default_value_t = 10)]
+        n: usize,
+        #[arg(short, long, default_value_t = 1.6)]
+        segundos: f32,
+        #[arg(short, long)]
+        micro: Option<String>,
+    },
+    Entrenar,
+    Probar {
+        wav: PathBuf,
+        #[arg(short, long, default_value_t = 0.5)]
+        umbral: f32,
+    },
+    Escuchar {
+        #[arg(short, long, default_value_t = 0.5)]
+        umbral: f32,
+        #[arg(short, long)]
+        micro: Option<String>,
+        #[arg(short, long)]
+        debug: bool,
+    },
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    match cli.cmd.unwrap_or(Cmd::Escuchar {
+        umbral: 0.5,
+        micro: None,
+        debug: false,
+    }) {
+        Cmd::Micros => micros(),
+        Cmd::Grabar { n, segundos, micro } => grabar(n, segundos, micro.as_deref()),
+        Cmd::Entrenar => entrenar(),
+        Cmd::Probar { wav, umbral } => probar(&wav, umbral),
+        Cmd::Escuchar { umbral, micro, debug } => escuchar(umbral, micro.as_deref(), debug),
+    }
+}
+
+fn micros() -> Result<()> {
+    println!("Micros disponibles:");
+    for name in list_input_devices()? {
+        println!("  - {name}");
+    }
+    Ok(())
+}
+
+fn grabar(n: usize, segundos: f32, micro: Option<&str>) -> Result<()> {
+    println!("Vas a grabar {n} veces la palabra \"Ultron\" ({segundos} s cada una).");
+    println!("Consejo: varía el tono y la distancia al micro, y deja algo de silencio antes y después.\n");
+    let paths = record_samples(micro, &PathBuf::from(SAMPLES_DIR), n, segundos, |i| {
+        print!("[{i}/{n}] Pulsa ENTER y di \"Ultron\"... ");
+        io::stdout().flush().ok();
+        let mut s = String::new();
+        io::stdin().read_line(&mut s).ok();
+        println!("  🔴 grabando");
+    })?;
+    println!("\nListo: {} grabaciones en ./{SAMPLES_DIR}", paths.len());
+    println!("Ahora ejecuta: ultron entrenar");
+    Ok(())
+}
+
+fn entrenar() -> Result<()> {
+    let mut samples: Vec<String> = std::fs::read_dir(SAMPLES_DIR)
+        .context("No existe la carpeta de muestras: primero ejecuta `ultron grabar`")?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("wav")))
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    samples.sort();
+    println!("Entrenando con {} muestras...", samples.len());
+    let out = PathBuf::from(MODEL_PATH);
+    std::fs::create_dir_all(out.parent().unwrap())?;
+    build_wakeword(&samples, &out)?;
+    println!("Modelo guardado en {MODEL_PATH}. Prueba con: ultron escuchar");
+    Ok(())
+}
+
+fn probar(wav: &PathBuf, umbral: f32) -> Result<()> {
+    let mut reader = hound::WavReader::open(wav)?;
+    let spec = reader.spec();
+    let channels = spec.channels as usize;
+    let raw: Vec<f32> = match spec.sample_format {
+        hound::SampleFormat::Float => reader.samples::<f32>().filter_map(|s| s.ok()).collect(),
+        hound::SampleFormat::Int => {
+            let max = (1i64 << (spec.bits_per_sample - 1)) as f32;
+            reader.samples::<i32>().filter_map(|s| s.ok()).map(|s| s as f32 / max).collect()
+        }
+    };
+    let mono: Vec<f32> = raw
+        .chunks(channels)
+        .map(|f| f.iter().sum::<f32>() / channels as f32)
+        .collect();
+    let mut detector = WakeDetector::new(&PathBuf::from(MODEL_PATH), spec.sample_rate, umbral)?;
+    let step = (spec.sample_rate / 100) as usize;
+    let mut hits = 0;
+    for (i, chunk) in mono.chunks(step).enumerate() {
+        if let Some(ev) = detector.feed(chunk) {
+            hits += 1;
+            println!("🔴 {} en {:.2} s (score {:.2})", ev.name, i as f32 * 0.01, ev.score);
+        }
+    }
+    println!("Detecciones: {hits}");
+    Ok(())
+}
+
+fn escuchar(umbral: f32, micro: Option<&str>, debug: bool) -> Result<()> {
+    let mic = Mic::open(micro)?;
+    let mut detector = WakeDetector::new(&PathBuf::from(MODEL_PATH), mic.sample_rate, umbral)
+        .context("¿Has ejecutado `ultron grabar` y `ultron entrenar`?")?;
+
+    ctrlc::set_handler(|| {
+        println!("\nUltron se apaga.");
+        std::process::exit(0);
+    })?;
+
+    println!("🗿 Ultron escuchando en \"{}\" ({} Hz). Di \"Ultron\".", mic.device_name, mic.sample_rate);
+    let mut last_debug = Instant::now();
+    while let Some(chunk) = mic.recv() {
+        if let Some(ev) = detector.feed(&chunk) {
+            println!("\x07🔴 ¡{}! (score {:.2})", ev.name.to_uppercase(), ev.score);
+        }
+        if debug && last_debug.elapsed() >= Duration::from_secs(1) {
+            println!("   nivel: {:.4}", detector.level());
+            last_debug = Instant::now();
+        }
+    }
+    Ok(())
+}

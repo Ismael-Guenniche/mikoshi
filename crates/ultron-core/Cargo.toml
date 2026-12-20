@@ -1,0 +1,17 @@
+[package]
+name = "ultron-core"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ultron"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+ctrlc.workspace = true
+hound = "3.5"
+ultron-audio.workspace = true

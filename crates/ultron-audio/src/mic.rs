@@ -1,0 +1,98 @@
+use anyhow::{anyhow, Context, Result};
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{Device, FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
+use std::sync::mpsc::{self, Receiver, SyncSender};
+
+pub struct Mic {
+    _stream: Stream,
+    pub sample_rate: u32,
+    pub device_name: String,
+    rx: Receiver<Vec<f32>>,
+}
+
+impl Mic {
+    pub fn open(name_filter: Option<&str>) -> Result<Self> {
+        let host = cpal::default_host();
+        let device = match name_filter {
+            Some(filter) => find_device(&host, filter)?,
+            None => host
+                .default_input_device()
+                .ok_or_else(|| anyhow!("No hay micrófono por defecto"))?,
+        };
+        let device_name = device_label(&device);
+        let supported = device
+            .default_input_config()
+            .context("No se pudo leer la configuración del micro")?;
+        let format = supported.sample_format();
+        let config: StreamConfig = supported.config();
+        let sample_rate = config.sample_rate;
+        let (tx, rx) = mpsc::sync_channel::<Vec<f32>>(64);
+
+        let stream = match format {
+            SampleFormat::F32 => build::<f32>(&device, &config, tx)?,
+            SampleFormat::I16 => build::<i16>(&device, &config, tx)?,
+            SampleFormat::I32 => build::<i32>(&device, &config, tx)?,
+            SampleFormat::U16 => build::<u16>(&device, &config, tx)?,
+            SampleFormat::U8 => build::<u8>(&device, &config, tx)?,
+            other => return Err(anyhow!("Formato de audio no soportado: {other:?}")),
+        };
+        stream.play().context("No se pudo arrancar la captura del micro")?;
+
+        Ok(Self {
+            _stream: stream,
+            sample_rate,
+            device_name,
+            rx,
+        })
+    }
+
+    pub fn recv(&self) -> Option<Vec<f32>> {
+        self.rx.recv().ok()
+    }
+
+    pub fn drain(&self) {
+        while self.rx.try_recv().is_ok() {}
+    }
+}
+
+fn build<T>(device: &Device, config: &StreamConfig, tx: SyncSender<Vec<f32>>) -> Result<Stream>
+where
+    T: SizedSample,
+    f32: FromSample<T>,
+{
+    let channels = config.channels as usize;
+    let stream = device.build_input_stream::<T, _, _>(
+        config.clone(),
+        move |data: &[T], _| {
+            let mono: Vec<f32> = data
+                .chunks(channels)
+                .map(|frame| {
+                    frame.iter().map(|s| s.to_sample::<f32>()).sum::<f32>() / channels as f32
+                })
+                .collect();
+            let _ = tx.try_send(mono);
+        },
+        |err| eprintln!("[micro] error: {err}"),
+        None,
+    )?;
+    Ok(stream)
+}
+
+fn device_label(device: &Device) -> String {
+    device
+        .description()
+        .map(|d| d.name().to_string())
+        .unwrap_or_else(|_| "desconocido".into())
+}
+
+fn find_device(host: &cpal::Host, filter: &str) -> Result<Device> {
+    let filter = filter.to_lowercase();
+    host.input_devices()?
+        .find(|d| device_label(d).to_lowercase().contains(&filter))
+        .ok_or_else(|| anyhow!("No encuentro ningún micro que contenga \"{filter}\""))
+}
+
+pub fn list_input_devices() -> Result<Vec<String>> {
+    let host = cpal::default_host();
+    Ok(host.input_devices()?.map(|d| device_label(&d)).collect())
+}

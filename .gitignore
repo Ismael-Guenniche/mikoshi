@@ -1,0 +1,7 @@
+/target
+/muestras
+/modelos
+*.wav
+.env
+__pycache__/
+.venv/
