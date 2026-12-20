@@ -1,23 +1,62 @@
 use anyhow::{anyhow, Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
-use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
+use std::time::Duration;
+
+pub const DEFAULT_PRIORITY: &[&str] = &["solocast", "lightspeed - wireless", "lightspeed - usb"];
 
 pub struct Mic {
     _stream: Stream,
     pub sample_rate: u32,
     pub device_name: String,
+    pub priority: Option<usize>,
     rx: Receiver<Vec<f32>>,
+}
+
+pub fn parse_priority(arg: Option<&str>) -> Vec<String> {
+    match arg {
+        Some(a) => a
+            .split(',')
+            .map(|s| s.trim().to_lowercase())
+            .filter(|s| !s.is_empty())
+            .collect(),
+        None => DEFAULT_PRIORITY.iter().map(|s| s.to_string()).collect(),
+    }
+}
+
+pub fn best_available(priority: &[String]) -> Option<usize> {
+    let names: Vec<String> = list_input_devices()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|n| n.to_lowercase())
+        .collect();
+    priority
+        .iter()
+        .position(|p| names.iter().any(|n| n.contains(p.as_str())))
 }
 
 impl Mic {
     pub fn open(name_filter: Option<&str>) -> Result<Self> {
+        Self::open_priority(&parse_priority(name_filter))
+    }
+
+    pub fn open_priority(priority: &[String]) -> Result<Self> {
         let host = cpal::default_host();
-        let device = match name_filter {
-            Some(filter) => find_device(&host, filter)?,
-            None => host
-                .default_input_device()
-                .ok_or_else(|| anyhow!("No hay micrófono por defecto"))?,
+        let mut chosen = None;
+        for (i, filter) in priority.iter().enumerate() {
+            if let Ok(d) = find_device(&host, filter) {
+                chosen = Some((i, d));
+                break;
+            }
+        }
+        let (prio, device) = match chosen {
+            Some((i, d)) => (Some(i), d),
+            None => (
+                None,
+                host.default_input_device()
+                    .ok_or_else(|| anyhow!("No hay ningún micrófono disponible"))?,
+            ),
         };
         let device_name = device_label(&device);
         let supported = device
@@ -42,12 +81,20 @@ impl Mic {
             _stream: stream,
             sample_rate,
             device_name,
+            priority: prio,
             rx,
         })
     }
 
     pub fn recv(&self) -> Option<Vec<f32>> {
         self.rx.recv().ok()
+    }
+
+    pub fn recv_timeout(&self, timeout: Duration) -> Option<Vec<f32>> {
+        match self.rx.recv_timeout(timeout) {
+            Ok(v) => Some(v),
+            Err(RecvTimeoutError::Timeout) | Err(RecvTimeoutError::Disconnected) => None,
+        }
     }
 
     pub fn drain(&self) {

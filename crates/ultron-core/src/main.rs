@@ -3,7 +3,10 @@ use clap::{Parser, Subcommand};
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-use ultron_audio::{build_wakeword, list_input_devices, record_samples, Mic, WakeDetector};
+use ultron_audio::{
+    best_available, build_wakeword, list_input_devices, parse_priority, record_samples, Mic,
+    WakeDetector, DEFAULT_PRIORITY,
+};
 
 const SAMPLES_DIR: &str = "muestras";
 const MODEL_PATH: &str = "modelos/ultron.rpw";
@@ -61,6 +64,12 @@ fn micros() -> Result<()> {
     println!("Micros disponibles:");
     for name in list_input_devices()? {
         println!("  - {name}");
+    }
+    let prio: Vec<String> = DEFAULT_PRIORITY.iter().map(|s| s.to_string()).collect();
+    println!("\nOrden de preferencia: {}", DEFAULT_PRIORITY.join(" > "));
+    match best_available(&prio) {
+        Some(i) => println!("Usaría: {}", DEFAULT_PRIORITY[i]),
+        None => println!("Ninguno de la lista: usaría el micro por defecto de Windows"),
     }
     Ok(())
 }
@@ -126,8 +135,10 @@ fn probar(wav: &PathBuf, umbral: f32) -> Result<()> {
 }
 
 fn escuchar(umbral: f32, micro: Option<&str>, debug: bool) -> Result<()> {
-    let mic = Mic::open(micro)?;
-    let mut detector = WakeDetector::new(&PathBuf::from(MODEL_PATH), mic.sample_rate, umbral)
+    let priority = parse_priority(micro);
+    let model = PathBuf::from(MODEL_PATH);
+    let mut mic = Mic::open_priority(&priority)?;
+    let mut detector = WakeDetector::new(&model, mic.sample_rate, umbral)
         .context("¿Has ejecutado `ultron grabar` y `ultron entrenar`?")?;
 
     ctrlc::set_handler(|| {
@@ -137,14 +148,41 @@ fn escuchar(umbral: f32, micro: Option<&str>, debug: bool) -> Result<()> {
 
     println!("🗿 Ultron escuchando en \"{}\" ({} Hz). Di \"Ultron\".", mic.device_name, mic.sample_rate);
     let mut last_debug = Instant::now();
-    while let Some(chunk) = mic.recv() {
-        if let Some(ev) = detector.feed(&chunk) {
-            println!("\x07🔴 ¡{}! (score {:.2})", ev.name.to_uppercase(), ev.score);
-        }
-        if debug && last_debug.elapsed() >= Duration::from_secs(1) {
-            println!("   nivel: {:.4}", detector.level());
-            last_debug = Instant::now();
+    let mut last_check = Instant::now();
+    loop {
+        let switch = match mic.recv_timeout(Duration::from_secs(3)) {
+            Some(chunk) => {
+                if let Some(ev) = detector.feed(&chunk) {
+                    println!("\x07🔴 ¡{}! (score {:.2})", ev.name.to_uppercase(), ev.score);
+                }
+                if debug && last_debug.elapsed() >= Duration::from_secs(1) {
+                    println!("   nivel: {:.4}", detector.level());
+                    last_debug = Instant::now();
+                }
+                if last_check.elapsed() >= Duration::from_secs(30) {
+                    last_check = Instant::now();
+                    let better = best_available(&priority);
+                    matches!((better, mic.priority), (Some(b), Some(c)) if b < c)
+                        || matches!((better, mic.priority), (Some(_), None))
+                } else {
+                    false
+                }
+            }
+            None => {
+                println!("⚠️  Se ha perdido el micro \"{}\". Buscando otro...", mic.device_name);
+                true
+            }
+        };
+        if switch {
+            drop(mic);
+            mic = loop {
+                match Mic::open_priority(&priority) {
+                    Ok(m) => break m,
+                    Err(_) => std::thread::sleep(Duration::from_secs(2)),
+                }
+            };
+            detector = WakeDetector::new(&model, mic.sample_rate, umbral)?;
+            println!("🎙️  Ahora escucho en \"{}\" ({} Hz).", mic.device_name, mic.sample_rate);
         }
     }
-    Ok(())
 }

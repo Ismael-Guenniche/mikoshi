@@ -12,6 +12,7 @@ pub fn record_samples(
 ) -> Result<Vec<PathBuf>> {
     std::fs::create_dir_all(out_dir)?;
     let mic = Mic::open(mic_filter)?;
+    println!("Micro: {}", mic.device_name);
     let mut paths = Vec::new();
 
     for i in 0..count {
