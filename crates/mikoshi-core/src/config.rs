@@ -4,6 +4,7 @@ use std::collections::hash_map::RandomState;
 use std::collections::BTreeMap;
 use std::hash::BuildHasher;
 use std::path::Path;
+use std::time::Duration;
 
 /// Ajustes de fábrica, por si no existe el archivo.
 const BUILTIN: &str = include_str!("../../../config/mikoshi.toml");
@@ -13,6 +14,8 @@ const BUILTIN: &str = include_str!("../../../config/mikoshi.toml");
 pub struct Config {
     #[serde(rename = "frases")]
     pub phrases: Phrases,
+    #[serde(rename = "conversacion")]
+    pub conversation: Conversation,
     #[serde(rename = "pronunciacion", default)]
     pub pronunciation: BTreeMap<String, String>,
 }
@@ -24,6 +27,27 @@ pub struct Phrases {
     pub wake: Vec<String>,
     #[serde(rename = "despedida")]
     pub farewell: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Conversation {
+    #[serde(rename = "silencio_s")]
+    silence_s: f32,
+    #[serde(rename = "palabras_salida")]
+    pub exit_words: Vec<String>,
+    #[serde(rename = "descarga_min")]
+    sleep_min: f32,
+}
+
+impl Conversation {
+    pub fn silence(&self) -> Duration {
+        Duration::from_secs_f32(self.silence_s)
+    }
+
+    pub fn sleep_after(&self) -> Duration {
+        Duration::from_secs_f32(self.sleep_min * 60.0)
+    }
 }
 
 /// Elige una frase al azar distinta de la anterior.
@@ -51,6 +75,15 @@ impl Config {
         ensure!(
             !config.phrases.wake.is_empty() && !config.phrases.farewell.is_empty(),
             "Hace falta al menos una frase de activación y una de despedida"
+        );
+        let conversation = &config.conversation;
+        ensure!(
+            (1.0..=3600.0).contains(&conversation.silence_s),
+            "`silencio_s` debe estar entre 1 y 3600"
+        );
+        ensure!(
+            (0.05..=1440.0).contains(&conversation.sleep_min),
+            "`descarga_min` debe estar entre 0.05 y 1440"
         );
         Ok(config)
     }

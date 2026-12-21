@@ -6,7 +6,7 @@ use windows::Media::SpeechSynthesis::SpeechSynthesizer;
 use windows::Storage::Streams::DataReader;
 
 /// Motor de voz.
-pub trait Tts {
+pub trait Tts: Send {
     fn name(&self) -> &str;
     fn synthesize(&mut self, text: &str) -> Result<Audio>;
 }

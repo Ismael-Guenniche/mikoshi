@@ -10,6 +10,8 @@ pub mod tts;
 pub mod vad;
 mod vocoder;
 
+use std::sync::Mutex;
+
 pub use audio::Audio;
 pub use phrases::split_phrases;
 pub use piper::PiperTts;
@@ -22,6 +24,14 @@ pub use tts::{Tts, WindowsTts};
 pub use vad::{Vad, HEARING_RATE, VAD_FRAME};
 
 /// Entorno de ONNX Runtime, sin la telemetría que envía a Microsoft por defecto.
+/// Solo puede haber uno por proceso: lo comparten Piper y el VAD.
 fn onnx_environment() -> anyhow::Result<ort::environment::Environment> {
-    Ok(ort::init().with_telemetry(false).build()?)
+    static SHARED: Mutex<Option<ort::environment::Environment>> = Mutex::new(None);
+    let mut shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(environment) = &*shared {
+        return Ok(environment.clone());
+    }
+    let environment = ort::init().with_telemetry(false).build()?;
+    *shared = Some(environment.clone());
+    Ok(environment)
 }

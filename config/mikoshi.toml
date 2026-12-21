@@ -17,6 +17,14 @@ despedida = [
     "Silencio.",
 ]
 
+[conversacion]
+# Segundos de silencio que cierran la conversación
+silencio_s = 12
+# Frases que la cierran al momento. Tienen que ser la frase entera, solas o combinadas, con o sin "Mikoshi"
+palabras_salida = ["para", "vale", "gracias", "muchas gracias", "eso es todo", "nada más", "adiós", "desconecta"]
+# Minutos sin conversar para descargar Whisper y Piper de la memoria
+descarga_min = 15
+
 # Cómo decirle a la voz las palabras que lee mal: con otra grafía o con fonemas entre [[ ]].
 [pronunciacion]
 mikoshi = "[[mik'oSi]]"

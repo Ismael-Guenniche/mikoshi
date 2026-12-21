@@ -1,31 +1,43 @@
 mod config;
+mod exit_words;
 mod hearing;
+mod link;
+mod resident;
+mod souls;
+mod source;
+mod talk;
 mod transcribe;
+mod voice;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use config::{pick, Config};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use mikoshi_audio::{
-    best_available, build_wakeword, list_input_devices, parse_priority, record_samples, Mic,
-    WakeDetector, DEFAULT_PRIORITY,
+    build_wakeword, list_input_devices, parse_priority, record_samples, WakeDetector, DEFAULT_PRIORITY,
 };
 use mikoshi_voz::{
-    robotize, split_phrases, Audio, PiperTts, Player, RobotConfig, RobotFilter, Tts, WindowsTts,
-    DEFAULT_OUTPUT_PRIORITY,
+    robotize, split_phrases, Audio, PiperTts, Player, RobotConfig, Tts, DEFAULT_OUTPUT_PRIORITY,
 };
+use resident::{Options, Resident};
+use source::Source;
+use talk::Assistant;
+use voice::Voice;
 
 const SAMPLES_DIR: &str = "muestras";
 const MODEL_PATH: &str = "modelos/mikoshi.rpw";
+/// Modelo provisional hecho con voz sintética. El de verdad manda siempre.
+const TEMP_MODEL_PATH: &str = "modelos/mikoshi-temp.rpw";
+const TEMP_SAMPLES_DIR: &str = "muestras-temp";
+/// Frases fijas ya sintetizadas.
+const CACHE_DIR: &str = "cache";
 const WHISPER_MODEL: &str = "modelos/whisper/ggml-large-v3-turbo-q5_0.bin";
 const VAD_MODEL: &str = "modelos/silero/silero_vad.onnx";
 /// Silencio que da una frase por terminada.
 const END_SILENCE_MS: usize = 600;
 const PIPER_MODEL: &str = "modelos/piper/es_ES-davefx-medium.onnx";
-/// Valor de `--robot` que deja la voz tal cual.
-const SIN_FILTRO: &str = "no";
 const CONFIG: &str = "config/mikoshi.toml";
 const ROBOT_CONFIG: &str = "config/robot.toml";
 
@@ -47,11 +59,19 @@ enum Cmd {
         #[arg(short, long)]
         micro: Option<String>,
     },
-    Entrenar,
+    /// Crea el modelo de wake word con las grabaciones
+    Entrenar {
+        /// Con voz sintética, en modelos/mikoshi-temp.rpw. No toca tu modelo
+        #[arg(long)]
+        temporal: bool,
+    },
     Probar {
         wav: PathBuf,
         #[arg(short, long, default_value_t = 0.5)]
         umbral: f32,
+        /// Modelo de wake word que se usa
+        #[arg(long)]
+        modelo: Option<PathBuf>,
     },
     Escuchar {
         #[arg(short, long, default_value_t = 0.5)]
@@ -59,6 +79,23 @@ enum Cmd {
         #[arg(short, long)]
         micro: Option<String>,
         #[arg(short, long)]
+        debug: bool,
+        /// Usa este WAV en vez del micro, a tiempo real (para pruebas)
+        #[arg(long)]
+        simular: Option<PathBuf>,
+        /// Modelo de wake word; sin esto, el tuyo o, si falta, el temporal
+        #[arg(long)]
+        modelo: Option<PathBuf>,
+        /// Orden de preferencia de la salida de audio, separado por comas
+        #[arg(short, long)]
+        salida: Option<String>,
+    },
+    /// Proceso de conversación. Lo abre `escuchar`
+    #[command(hide = true)]
+    Conversar {
+        #[arg(long)]
+        salida: Option<String>,
+        #[arg(long)]
         debug: bool,
     },
     /// Dice un texto en voz alta; sin texto, una frase de activación al azar
@@ -101,12 +138,21 @@ fn main() -> Result<()> {
         umbral: 0.5,
         micro: None,
         debug: false,
+        simular: None,
+        modelo: None,
+        salida: None,
     }) {
         Cmd::Micros => micros(),
         Cmd::Grabar { n, segundos, micro } => grabar(n, segundos, micro.as_deref()),
-        Cmd::Entrenar => entrenar(),
-        Cmd::Probar { wav, umbral } => probar(&wav, umbral),
-        Cmd::Escuchar { umbral, micro, debug } => escuchar(umbral, micro.as_deref(), debug),
+        Cmd::Entrenar { temporal } => entrenar(temporal),
+        Cmd::Probar { wav, umbral, modelo } => probar(&wav, umbral, modelo.as_deref()),
+        Cmd::Escuchar { umbral, micro, debug, simular, modelo, salida } => {
+            escuchar(umbral, micro.as_deref(), debug, simular.as_deref(), modelo, salida.as_deref())
+        }
+        Cmd::Conversar { salida, debug } => {
+            let config = Config::load(Path::new(CONFIG))?;
+            Assistant::new(config, prioridad_salida(salida.as_deref()), debug)?.run()
+        }
         Cmd::Decir { texto, salida, robot, guardar } => {
             decir(texto.as_deref(), salida.as_deref(), robot.as_deref(), guardar.as_deref())
         }
@@ -144,13 +190,9 @@ fn decir(
     let config = Config::load(Path::new(CONFIG))?;
     let frases = split_phrases(texto.unwrap_or_else(|| pick(&config.phrases.wake, None)));
     anyhow::ensure!(!frases.is_empty(), "Texto vacío. Nada que decir");
-    let preset = match robot {
-        Some(SIN_FILTRO) => None,
-        name => Some(RobotConfig::load(Path::new(ROBOT_CONFIG))?.preset(name)?.clone()),
-    };
     let start = Instant::now();
-    let mut tts = cargar_voz(&config)?;
-    println!("Voz: {} (lista en {} ms)", tts.name(), start.elapsed().as_millis());
+    let mut voice = Voice::new(&config, robot)?;
+    println!("Voz: {} (lista en {} ms)", voice.engine_name()?, start.elapsed().as_millis());
     let player = match guardar {
         Some(_) => None,
         None => Some(abrir_salida(salida)?),
@@ -158,15 +200,10 @@ fn decir(
 
     // Cada frase se encola en cuanto está lista: suena mientras se prepara la siguiente.
     let start = Instant::now();
-    let mut filter: Option<RobotFilter> = None;
+    let mut filter = None;
     let mut saved: Option<Audio> = None;
     for (i, frase) in frases.iter().enumerate() {
-        let mut audio = tts.synthesize(frase)?;
-        if let Some(preset) = &preset {
-            audio.samples = filter
-                .get_or_insert_with(|| RobotFilter::new(preset, audio.sample_rate))
-                .process(&audio.samples);
-        }
+        let audio = voice.speak(frase, &mut filter)?;
         if i == 0 {
             println!("Primera frase en {} ms", start.elapsed().as_millis());
         }
@@ -181,17 +218,6 @@ fn decir(
         println!("Guardado en {}", path.display());
     }
     player.map_or(Ok(()), |p| p.wait())
-}
-
-/// Piper si está descargado; si no, la voz de Windows.
-fn cargar_voz(config: &Config) -> Result<Box<dyn Tts>> {
-    match PiperTts::load(Path::new(PIPER_MODEL)) {
-        Ok(tts) => Ok(Box::new(tts.with_pronunciation(&config.pronunciation))),
-        Err(e) => {
-            eprintln!("Piper no disponible: {e:#}. Uso la voz de Windows.");
-            Ok(Box::new(WindowsTts::new()?))
-        }
-    }
 }
 
 fn robot(
@@ -213,12 +239,15 @@ fn robot(
     }
 }
 
-fn abrir_salida(salida: Option<&str>) -> Result<Player> {
-    let priority = match salida {
+fn prioridad_salida(salida: Option<&str>) -> Vec<String> {
+    match salida {
         Some(s) => parse_priority(Some(s)),
         None => DEFAULT_OUTPUT_PRIORITY.iter().map(|s| s.to_string()).collect(),
-    };
-    let player = Player::open_priority(&priority)?;
+    }
+}
+
+fn abrir_salida(salida: Option<&str>) -> Result<Player> {
+    let player = Player::open_priority(&prioridad_salida(salida))?;
     println!("🔊 {}", player.device_name);
     Ok(player)
 }
@@ -244,8 +273,14 @@ fn grabar(n: usize, segundos: f32, micro: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-fn entrenar() -> Result<()> {
-    let mut samples: Vec<String> = std::fs::read_dir(SAMPLES_DIR)
+fn entrenar(temporal: bool) -> Result<()> {
+    let (dir, out) = if temporal {
+        generar_muestras()?;
+        (TEMP_SAMPLES_DIR, TEMP_MODEL_PATH)
+    } else {
+        (SAMPLES_DIR, MODEL_PATH)
+    };
+    let mut samples: Vec<String> = std::fs::read_dir(dir)
         .context("Faltan las muestras. Ejecuta antes `mikoshi grabar`")?
         .filter_map(|e| e.ok())
         .map(|e| e.path())
@@ -254,14 +289,49 @@ fn entrenar() -> Result<()> {
         .collect();
     samples.sort();
     println!("Entrenando con {} muestras...", samples.len());
-    let out = PathBuf::from(MODEL_PATH);
-    std::fs::create_dir_all(out.parent().unwrap())?;
-    build_wakeword(&samples, &out)?;
-    println!("Modelo guardado en {MODEL_PATH}. Siguiente: mikoshi escuchar");
+    let path = PathBuf::from(out);
+    std::fs::create_dir_all(path.parent().unwrap())?;
+    build_wakeword(&samples, &path)?;
+    println!("Modelo guardado en {out}. Siguiente: mikoshi escuchar");
     Ok(())
 }
 
-fn probar(wav: &PathBuf, umbral: f32) -> Result<()> {
+/// "Mikoshi" dicho por Piper a varias velocidades y con varios filtros.
+fn generar_muestras() -> Result<()> {
+    std::fs::create_dir_all(TEMP_SAMPLES_DIR)?;
+    let config = Config::load(Path::new(CONFIG))?;
+    let presets = RobotConfig::load(Path::new(ROBOT_CONFIG))?;
+    for speed in [0.85, 1.0, 1.15] {
+        let mut tts = PiperTts::load(Path::new(PIPER_MODEL))?
+            .with_pronunciation(&config.pronunciation)
+            .with_speed(speed);
+        for preset in [None, Some("suave"), Some("media")] {
+            let mut audio = tts.synthesize("Mikoshi.")?;
+            if let Some(name) = preset {
+                audio = robotize(&audio, presets.preset(Some(name))?);
+            }
+            recortar_silencio(&mut audio);
+            let name = format!("{}_{:03}.wav", preset.unwrap_or("normal"), (speed * 100.0) as u32);
+            audio.save_wav(&Path::new(TEMP_SAMPLES_DIR).join(name))?;
+        }
+    }
+    Ok(())
+}
+
+/// Quita el silencio de los extremos dejando 50 ms de margen.
+fn recortar_silencio(audio: &mut Audio) {
+    let loud = |s: &f32| s.abs() > 0.02;
+    let (Some(first), Some(last)) =
+        (audio.samples.iter().position(loud), audio.samples.iter().rposition(loud))
+    else {
+        return;
+    };
+    let margin = audio.sample_rate as usize / 20;
+    let end = (last + margin).min(audio.samples.len());
+    audio.samples = audio.samples[first.saturating_sub(margin)..end].to_vec();
+}
+
+fn probar(wav: &Path, umbral: f32, modelo: Option<&Path>) -> Result<()> {
     let mut reader = hound::WavReader::open(wav)?;
     let spec = reader.spec();
     let channels = spec.channels as usize;
@@ -276,7 +346,7 @@ fn probar(wav: &PathBuf, umbral: f32) -> Result<()> {
         .chunks(channels)
         .map(|f| f.iter().sum::<f32>() / channels as f32)
         .collect();
-    let mut detector = WakeDetector::new(&PathBuf::from(MODEL_PATH), spec.sample_rate, umbral)?;
+    let mut detector = WakeDetector::new(modelo.unwrap_or(Path::new(MODEL_PATH)), spec.sample_rate, umbral)?;
     let step = (spec.sample_rate / 100) as usize;
     let mut hits = 0;
     for (i, chunk) in mono.chunks(step).enumerate() {
@@ -289,55 +359,44 @@ fn probar(wav: &PathBuf, umbral: f32) -> Result<()> {
     Ok(())
 }
 
-fn escuchar(umbral: f32, micro: Option<&str>, debug: bool) -> Result<()> {
-    let priority = parse_priority(micro);
-    let model = PathBuf::from(MODEL_PATH);
-    let mut mic = Mic::open_priority(&priority)?;
-    let mut detector = WakeDetector::new(&model, mic.sample_rate, umbral)
-        .context("Falta el modelo de wake word. Ejecuta `mikoshi grabar` y `mikoshi entrenar`")?;
-
+fn escuchar(
+    umbral: f32,
+    micro: Option<&str>,
+    debug: bool,
+    simular: Option<&Path>,
+    modelo: Option<PathBuf>,
+    salida: Option<&str>,
+) -> Result<()> {
+    let wake_model = modelo.unwrap_or_else(|| {
+        let propio = PathBuf::from(MODEL_PATH);
+        if propio.exists() || !Path::new(TEMP_MODEL_PATH).exists() {
+            return propio;
+        }
+        println!("⚠️  Wake word temporal, hecho con voz sintética. Graba la tuya: `mikoshi grabar`.");
+        PathBuf::from(TEMP_MODEL_PATH)
+    });
+    let source = match simular {
+        Some(wav) => Source::wav(Audio::load_wav(wav)?),
+        None => Source::mic(parse_priority(micro))?,
+    };
     ctrlc::set_handler(|| {
         println!("\nMikoshi fuera.");
         std::process::exit(0);
     })?;
+    let options = Options {
+        wake_model,
+        threshold: umbral,
+        output: salida.map(String::from),
+        debug,
+    };
+    // Avisa ya de una configuración mal escrita, no al primer "Mikoshi".
+    Config::load(Path::new(CONFIG))?;
+    RobotConfig::load(Path::new(ROBOT_CONFIG))?;
+    Resident::new(options, source)?.run()
+}
 
-    println!("Mikoshi activo. Escucho en \"{}\" ({} Hz). Di \"Mikoshi\".", mic.device_name, mic.sample_rate);
-    let mut last_debug = Instant::now();
-    let mut last_check = Instant::now();
-    loop {
-        let switch = match mic.recv_timeout(Duration::from_secs(3)) {
-            Some(chunk) => {
-                if let Some(ev) = detector.feed(&chunk) {
-                    println!("\x07🔴 ¡{}! (score {:.2})", ev.name.to_uppercase(), ev.score);
-                }
-                if debug && last_debug.elapsed() >= Duration::from_secs(1) {
-                    println!("   nivel: {:.4}", detector.level());
-                    last_debug = Instant::now();
-                }
-                if last_check.elapsed() >= Duration::from_secs(30) {
-                    last_check = Instant::now();
-                    let better = best_available(&priority);
-                    matches!((better, mic.priority), (Some(b), Some(c)) if b < c)
-                        || matches!((better, mic.priority), (Some(_), None))
-                } else {
-                    false
-                }
-            }
-            None => {
-                println!("⚠️  Se ha perdido el micro \"{}\". Busco otro.", mic.device_name);
-                true
-            }
-        };
-        if switch {
-            drop(mic);
-            mic = loop {
-                match Mic::open_priority(&priority) {
-                    Ok(m) => break m,
-                    Err(_) => std::thread::sleep(Duration::from_secs(2)),
-                }
-            };
-            detector = WakeDetector::new(&model, mic.sample_rate, umbral)?;
-            println!("🎙️  Ahora escucho en \"{}\" ({} Hz).", mic.device_name, mic.sample_rate);
-        }
-    }
+/// Reloj de los mensajes de depuración, común a los dos procesos.
+fn clock() -> String {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    format!("{:07.3}", now.as_secs_f64() % 1000.0)
 }

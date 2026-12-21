@@ -77,6 +77,12 @@ impl PiperTts {
         self
     }
 
+    /// Velocidad del habla: 1.0 es la normal, 2.0 el doble de rápido.
+    pub fn with_speed(mut self, speed: f32) -> Self {
+        self.config.inference.length_scale /= speed;
+        self
+    }
+
     fn phonemize(&self, text: &str) -> Result<String> {
         // Un proceso por cláusula, todos a la vez: espeak-ng descarta la puntuación
         // y el modelo la necesita para las pausas y la entonación.

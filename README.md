@@ -10,7 +10,7 @@ Núcleo en **Rust** (ligero y siempre encendido) + servicios en **Python** para 
 
 - [x] Fase 0: workspace de Cargo
 - [x] Fase 1: captura de micro + wake word "Mikoshi" (rustpotter)
-- [ ] Fase 2: conversación en tiempo real (Whisper + Piper + voz robótica) — en curso, pasos 1 a 4 de 8 hechos
+- [ ] Fase 2: conversación en tiempo real (Whisper + Piper + voz robótica) — en curso, pasos 1 a 5 de 8 hechos
 - [ ] Fase 3: router híbrido (Ollama → Gemini CLI / Claude Code CLI)
 - [ ] Fase 4: herramientas y permisos
 - [ ] Fase 5: interfaz Tauri (bandeja, burbuja, panel)
@@ -54,6 +54,7 @@ cargo build --release
 .\target\release\mikoshi micros                    # lista los micros
 .\target\release\mikoshi grabar -n 10              # graba 10 veces "Mikoshi"
 .\target\release\mikoshi entrenar                  # crea modelos/mikoshi.rpw
+.\target\release\mikoshi entrenar --temporal       # wake word provisional con voz sintética (mikoshi-temp.rpw)
 .\target\release\mikoshi escuchar                  # se queda escuchando 24/7
 .\target\release\mikoshi escuchar -u 0.45 -d       # umbral más sensible + nivel de audio
 .\target\release\mikoshi probar clip.wav           # pasa un WAV por el detector
@@ -62,6 +63,17 @@ cargo build --release
 .\target\release\mikoshi transcribir clip.wav      # pasa un WAV a texto (sin WAV, el micro en directo)
 .\target\release\mikoshi robot clip.wav            # pasa un WAV por el filtro robótico
 ```
+
+### Conversación
+
+Di "Mikoshi" y habla. De momento repite lo que oye: el cerebro llega en la Fase 3.
+Las frases, el silencio que cierra la conversación y las palabras de salida están en `config/mikoshi.toml`.
+
+- `mikoshi escuchar -d` muestra tiempos y latencias.
+- `mikoshi escuchar --simular clip.wav` usa un WAV en vez del micro.
+- `$env:MIKOSHI_MUDO = 1` hace que ningún comando abra la salida de audio.
+
+Son dos procesos: el residente (micro y wake word, unos 15 MB) y el de conversación (Whisper, Piper y VAD), que se abre al oír "Mikoshi" y termina tras 15 minutos sin uso para devolver toda la memoria.
 
 ### Micro automático
 
@@ -89,7 +101,7 @@ Si lee mal una palabra, añádela a `[pronunciacion]` en `config/mikoshi.toml`.
 crates/
   mikoshi-audio/   micro (cpal), grabación, wake word (rustpotter)
   mikoshi-voz/     oído (Silero VAD, Whisper), voz (Piper), filtro robótico y reproducción
-  mikoshi-core/    binario `mikoshi` y bucle principal
+  mikoshi-core/    binario `mikoshi`: proceso residente y proceso de conversación
 config/           ajustes (mikoshi.toml) y presets de voz (robot.toml)
 services/         servicios Python (fases siguientes)
 docs/PLAN.md      plan completo

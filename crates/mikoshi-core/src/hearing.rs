@@ -31,4 +31,11 @@ impl Hearing {
         self.pending.drain(..whole);
         Ok(events)
     }
+
+    /// Olvida lo oído: para empezar una conversación nueva.
+    pub fn reset(&mut self) {
+        self.pending.clear();
+        self.vad.reset();
+        self.segmenter.reset();
+    }
 }

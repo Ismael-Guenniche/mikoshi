@@ -8,6 +8,10 @@ use std::time::{Duration, Instant};
 
 pub const DEFAULT_OUTPUT_PRIORITY: &[&str] = &["lightspeed - wireless", "lightspeed - usb"];
 
+/// Con esta variable de entorno definida, Mikoshi no abre ninguna salida de audio.
+const MUTE_VAR: &str = "MIKOSHI_MUDO";
+const MUTE_RATE: u32 = 48_000;
+
 /// Margen para que suene lo que Windows ya tiene en su búfer al vaciarse la cola.
 const TAIL: Duration = Duration::from_millis(250);
 /// Tiempo sin consumir muestras a partir del cual se da la salida por perdida.
@@ -17,11 +21,14 @@ const STALL: Duration = Duration::from_secs(3);
 struct State {
     queue: VecDeque<f32>,
     error: Option<String>,
+    /// Cuándo se vació la cola por última vez.
+    drained: Option<Instant>,
 }
 
 /// Reproductor con cola: se pueden ir añadiendo frases mientras suena.
 pub struct Player {
-    _stream: Stream,
+    /// `None` en modo mudo.
+    _stream: Option<Stream>,
     pub sample_rate: u32,
     pub device_name: String,
     state: Arc<Mutex<State>>,
@@ -30,6 +37,9 @@ pub struct Player {
 impl Player {
     /// Abre la primera salida de la lista que exista o, si no hay ninguna, la de por defecto.
     pub fn open_priority(priority: &[String]) -> Result<Self> {
+        if std::env::var_os(MUTE_VAR).is_some() {
+            return Ok(Self::muted());
+        }
         let host = cpal::default_host();
         let devices: Vec<Device> = host.output_devices()?.collect();
         let device = priority
@@ -62,11 +72,32 @@ impl Player {
         stream.play().context("No se pudo arrancar la reproducción")?;
 
         Ok(Self {
-            _stream: stream,
+            _stream: Some(stream),
             sample_rate,
             device_name,
             state,
         })
+    }
+
+    /// Gasta la cola al ritmo real sin tocar la tarjeta de sonido.
+    fn muted() -> Self {
+        let state = Arc::new(Mutex::new(State::default()));
+        let weak = Arc::downgrade(&state);
+        std::thread::spawn(move || {
+            let mut data = [0.0f32; MUTE_RATE as usize / 100];
+            let start = Instant::now();
+            for tick in 1u32.. {
+                std::thread::sleep((Duration::from_millis(10) * tick).saturating_sub(start.elapsed()));
+                let Some(state) = weak.upgrade() else { return };
+                consume(&mut data, 1, &mut lock(&state));
+            }
+        });
+        Self {
+            _stream: None,
+            sample_rate: MUTE_RATE,
+            device_name: "modo mudo".into(),
+            state,
+        }
     }
 
     /// Añade audio al final de la cola y vuelve enseguida.
@@ -77,7 +108,16 @@ impl Player {
 
     /// Calla de inmediato descartando lo que quede en la cola.
     pub fn stop(&self) {
-        lock(&self.state).queue.clear();
+        let mut state = lock(&self.state);
+        state.queue.clear();
+        state.drained = None;
+    }
+
+    /// No queda nada por sonar. Si la salida se ha perdido, tampoco va a sonar más.
+    pub fn is_idle(&self) -> bool {
+        let state = lock(&self.state);
+        state.error.is_some()
+            || state.queue.is_empty() && state.drained.is_none_or(|t| t.elapsed() >= TAIL)
     }
 
     /// Espera a que termine de sonar todo lo encolado.
@@ -119,7 +159,7 @@ where
     let errors = state.clone();
     let stream = device.build_output_stream::<T, _, _>(
         config.clone(),
-        move |data: &mut [T], _| fill(data, channels, &mut lock(&state).queue),
+        move |data: &mut [T], _| consume(data, channels, &mut lock(&state)),
         move |err| match err.kind() {
             // Avisos: el audio sigue sonando.
             ErrorKind::Xrun | ErrorKind::RealtimeDenied | ErrorKind::DeviceChanged => {}
@@ -128,6 +168,15 @@ where
         None,
     )?;
     Ok(stream)
+}
+
+/// Sirve un búfer y apunta cuándo se queda sin audio.
+fn consume<T: SizedSample + FromSample<f32>>(data: &mut [T], channels: usize, state: &mut State) {
+    let had_audio = !state.queue.is_empty();
+    fill(data, channels, &mut state.queue);
+    if had_audio && state.queue.is_empty() {
+        state.drained = Some(Instant::now());
+    }
 }
 
 /// Copia cada muestra mono a todos los canales y rellena con silencio si falta audio.
@@ -151,6 +200,24 @@ fn device_label(device: &Device) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn en_mudo_gasta_la_cola_a_ritmo_real_y_se_puede_cortar() {
+        let audio = |ms: usize| Audio {
+            samples: vec![0.1; MUTE_RATE as usize / 1000 * ms],
+            sample_rate: MUTE_RATE,
+        };
+        let player = Player::muted();
+        assert!(player.is_idle());
+        let start = Instant::now();
+        player.play(&audio(200));
+        assert!(!player.is_idle());
+        player.wait().unwrap();
+        assert!(start.elapsed() >= Duration::from_millis(190));
+        player.play(&audio(5000));
+        player.stop();
+        assert!(player.is_idle());
+    }
 
     #[test]
     fn fill_duplica_canales_y_acaba_en_silencio() {
