@@ -7,7 +7,10 @@ use mikoshi_audio::{
     best_available, build_wakeword, list_input_devices, parse_priority, record_samples, Mic,
     WakeDetector, DEFAULT_PRIORITY,
 };
-use mikoshi_voz::{robotize, Audio, Player, RobotConfig, Tts, WindowsTts, DEFAULT_OUTPUT_PRIORITY};
+use mikoshi_voz::{
+    robotize, split_phrases, Audio, Player, RobotConfig, RobotFilter, Tts, WindowsTts,
+    DEFAULT_OUTPUT_PRIORITY,
+};
 
 const SAMPLES_DIR: &str = "muestras";
 const MODEL_PATH: &str = "modelos/mikoshi.rpw";
@@ -107,15 +110,35 @@ fn micros() -> Result<()> {
 }
 
 fn decir(texto: &str, salida: Option<&str>, robot: Option<&str>) -> Result<()> {
-    anyhow::ensure!(!texto.trim().is_empty(), "No hay nada que decir: el texto está vacío");
+    let frases = split_phrases(texto);
+    anyhow::ensure!(!frases.is_empty(), "Texto vacío. Nada que decir");
+    let preset = match robot {
+        Some(name) => {
+            let config = RobotConfig::load(Path::new(ROBOT_CONFIG))?;
+            Some(config.preset(Some(name))?.clone())
+        }
+        None => None,
+    };
+    let start = Instant::now();
     let mut tts = WindowsTts::new()?;
-    let mut audio = tts.synthesize(texto)?;
-    if let Some(preset) = robot {
-        let config = RobotConfig::load(Path::new(ROBOT_CONFIG))?;
-        audio = robotize(&audio, config.preset(Some(preset))?);
-    }
+    let player = abrir_salida(salida)?;
     println!("Voz: {}", tts.voice_name);
-    reproducir(&audio, salida)
+
+    // Cada frase se encola en cuanto está lista: suena mientras se prepara la siguiente.
+    let mut filter: Option<RobotFilter> = None;
+    for (i, frase) in frases.iter().enumerate() {
+        let mut audio = tts.synthesize(frase)?;
+        if let Some(preset) = &preset {
+            audio.samples = filter
+                .get_or_insert_with(|| RobotFilter::new(preset, audio.sample_rate))
+                .process(&audio.samples);
+        }
+        player.play(&audio);
+        if i == 0 {
+            println!("Primera frase lista en {} ms", start.elapsed().as_millis());
+        }
+    }
+    player.wait()
 }
 
 fn robot(
@@ -137,13 +160,18 @@ fn robot(
     }
 }
 
-fn reproducir(audio: &Audio, salida: Option<&str>) -> Result<()> {
+fn abrir_salida(salida: Option<&str>) -> Result<Player> {
     let priority = match salida {
         Some(s) => parse_priority(Some(s)),
         None => DEFAULT_OUTPUT_PRIORITY.iter().map(|s| s.to_string()).collect(),
     };
     let player = Player::open_priority(&priority)?;
     println!("🔊 {}", player.device_name);
+    Ok(player)
+}
+
+fn reproducir(audio: &Audio, salida: Option<&str>) -> Result<()> {
+    let player = abrir_salida(salida)?;
     player.play(audio);
     player.wait()
 }

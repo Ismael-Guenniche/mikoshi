@@ -33,7 +33,7 @@ cargo build --release
 .\target\release\mikoshi probar clip.wav           # pasa un WAV por el detector
 .\target\release\mikoshi decir "Hola"              # lo dice en voz alta
 .\target\release\mikoshi decir "Hola" -r fuerte    # con voz robótica
-.\target\release\mikoshi robot clip.wav           # pasa un WAV por el filtro robótico
+.\target\release\mikoshi robot clip.wav            # pasa un WAV por el filtro robótico
 ```
 
 ### Micro automático

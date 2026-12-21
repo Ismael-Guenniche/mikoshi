@@ -15,6 +15,7 @@
    - Hasta el paso 3 habla con la voz es-ES que trae Windows (sin instalar nada), detrás del trait `Tts` que implementará Piper.
 2. Filtro robótico en Rust (modulador en anillo + comb/flanger + ligero bitcrush + pitch), con presets ajustables en un TOML. Comando `mikoshi robot entrada.wav`. ✅
 3. TTS local en español con Piper (voz es_ES) en Rust mediante `ort`, con generación por frases para empezar a hablar antes de terminar.
+   - Hecho: división en frases y reproducción según se generan (con la voz de Windows). Falta Piper: pendiente de permiso para descargar la voz y ONNX Runtime e instalar espeak-ng.
 4. STT con whisper-rs + CUDA (large-v3-turbo q5): Silero VAD para cortar frases, ventana deslizante y texto parcial en consola. Comando `mikoshi transcribir`.
 5. Bucle completo: wake word → escuchar → transcribir → responder (eco) → hablar.
 6. Barge-in: VAD sobre el micro mientras habla; si detecta voz, corta la reproducción en <150 ms y vuelve a escuchar.
