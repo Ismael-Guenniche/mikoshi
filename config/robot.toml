@@ -13,8 +13,8 @@ por_defecto = "mikoshi"
 # La voz de Mikoshi: vocoder de nota fija, fría y monótona, con algo de voz original para que se entienda
 [presets.mikoshi]
 tono = -1.5
-vocoder_hz = 92.0
-vocoder_mezcla = 0.7
+vocoder_hz = 105.0
+vocoder_mezcla = 0.75
 anillo_hz = 40.0
 anillo_mezcla = 0.08
 comb_ms = 5.0

@@ -1,0 +1,11 @@
+# Herramientas para compilar whisper.cpp con CUDA. Si una variable ya existe en el sistema, manda la del sistema.
+[env]
+# CMake y Ninja vienen con las Build Tools de Visual Studio, pero no están en el PATH.
+CMAKE = "C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe"
+CMAKE_GENERATOR = "Ninja"
+CMAKE_MAKE_PROGRAM = "C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja/ninja.exe"
+# Solo la RTX 3060 (Ampere): compila mucho más rápido.
+CMAKE_CUDA_ARCHITECTURES = "86"
+CUDA_PATH = { value = ".herramientas/cuda", relative = true }
+CUDACXX = { value = ".herramientas/cuda/bin/nvcc.exe", relative = true }
+LIBCLANG_PATH = { value = ".herramientas/llvm", relative = true }

@@ -1,4 +1,6 @@
 mod config;
+mod hearing;
+mod transcribe;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -17,6 +19,10 @@ use mikoshi_voz::{
 
 const SAMPLES_DIR: &str = "muestras";
 const MODEL_PATH: &str = "modelos/mikoshi.rpw";
+const WHISPER_MODEL: &str = "modelos/whisper/ggml-large-v3-turbo-q5_0.bin";
+const VAD_MODEL: &str = "modelos/silero/silero_vad.onnx";
+/// Silencio que da una frase por terminada.
+const END_SILENCE_MS: usize = 600;
 const PIPER_MODEL: &str = "modelos/piper/es_ES-davefx-medium.onnx";
 /// Valor de `--robot` que deja la voz tal cual.
 const SIN_FILTRO: &str = "no";
@@ -68,6 +74,12 @@ enum Cmd {
         #[arg(short, long)]
         guardar: Option<PathBuf>,
     },
+    /// Pasa a texto un WAV o, sin él, lo que oiga el micro
+    Transcribir {
+        wav: Option<PathBuf>,
+        #[arg(short, long)]
+        micro: Option<String>,
+    },
     /// Pasa un WAV por el filtro robótico y lo reproduce o lo guarda
     Robot {
         wav: PathBuf,
@@ -98,6 +110,8 @@ fn main() -> Result<()> {
         Cmd::Decir { texto, salida, robot, guardar } => {
             decir(texto.as_deref(), salida.as_deref(), robot.as_deref(), guardar.as_deref())
         }
+        Cmd::Transcribir { wav: Some(wav), .. } => transcribe::from_file(&wav),
+        Cmd::Transcribir { wav: None, micro } => transcribe::from_mic(micro.as_deref()),
         Cmd::Robot { wav, preset, guardar, salida } => {
             robot(&wav, preset.as_deref(), guardar.as_deref(), salida.as_deref())
         }

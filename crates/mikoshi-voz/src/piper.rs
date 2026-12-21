@@ -60,9 +60,7 @@ impl PiperTts {
         let config: VoiceConfig = serde_json::from_str(&text)
             .with_context(|| format!("Configuración no válida: {}", config_path.display()))?;
         ensure!(config.num_speakers == 1, "Las voces de Piper con varios hablantes no están soportadas");
-        // ONNX Runtime envía telemetría a Microsoft si no se le dice lo contrario.
-        let environment = ort::init().with_telemetry(false).build()?;
-        let session = Session::builder(&environment)
+        let session = Session::builder(&crate::onnx_environment()?)
             .and_then(|mut b| b.commit_from_file(model))
             .map_err(|e| anyhow!("No se pudo cargar {}: {e}", model.display()))?;
         Ok(Self {

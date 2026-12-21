@@ -13,4 +13,9 @@ ort.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
+whisper-rs.workspace = true
 windows.workspace = true
+
+[features]
+# Whisper en la gráfica. Necesita CUDA Toolkit para compilar.
+cuda = ["whisper-rs/cuda"]

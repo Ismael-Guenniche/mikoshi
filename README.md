@@ -10,7 +10,7 @@ Núcleo en **Rust** (ligero y siempre encendido) + servicios en **Python** para 
 
 - [x] Fase 0: workspace de Cargo
 - [x] Fase 1: captura de micro + wake word "Mikoshi" (rustpotter)
-- [ ] Fase 2: conversación en tiempo real (Whisper + Piper + voz robótica) — en curso, pasos 1 a 3 de 8 hechos
+- [ ] Fase 2: conversación en tiempo real (Whisper + Piper + voz robótica) — en curso, pasos 1 a 4 de 8 hechos
 - [ ] Fase 3: router híbrido (Ollama → Gemini CLI / Claude Code CLI)
 - [ ] Fase 4: herramientas y permisos
 - [ ] Fase 5: interfaz Tauri (bandeja, burbuja, panel)
@@ -33,6 +33,20 @@ foreach ($f in "es_ES-davefx-medium.onnx", "es_ES-davefx-medium.onnx.json") {
 
 ONNX Runtime se descarga solo al compilar.
 
+5. Whisper (574 MB) y Silero VAD (2 MB):
+
+```powershell
+New-Item -ItemType Directory -Force modelos\whisper, modelos\silero | Out-Null
+curl.exe -L "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin" -o "modelos\whisper\ggml-large-v3-turbo-q5_0.bin"
+curl.exe -L "https://raw.githubusercontent.com/snakers4/silero-vad/v6.3/src/silero_vad/data/silero_vad.onnx" -o "modelos\silero\silero_vad.onnx"
+```
+
+6. Para compilar Whisper: **CUDA Toolkit 13** y **LLVM** (`winget install Nvidia.CUDA LLVM.LLVM`). CMake y Ninja vienen con las Build Tools.
+   `.cargo/config.toml` los busca en `.herramientas/` (copia local, fuera de git); si los instalas en el sistema, define `CUDA_PATH`, `CUDACXX` y `LIBCLANG_PATH` o edita ese archivo.
+   Sin gráfica NVIDIA: `cargo build --release --no-default-features`.
+
+La primera compilación con CUDA tarda unos 10 minutos. Las siguientes, menos de uno.
+
 ## Uso
 
 ```powershell
@@ -45,6 +59,7 @@ cargo build --release
 .\target\release\mikoshi probar clip.wav           # pasa un WAV por el detector
 .\target\release\mikoshi decir "Hola"              # lo dice en voz alta
 .\target\release\mikoshi decir "Hola" -r fuerte    # con otro preset robótico
+.\target\release\mikoshi transcribir clip.wav      # pasa un WAV a texto (sin WAV, el micro en directo)
 .\target\release\mikoshi robot clip.wav            # pasa un WAV por el filtro robótico
 ```
 
@@ -73,7 +88,7 @@ Si lee mal una palabra, añádela a `[pronunciacion]` en `config/mikoshi.toml`.
 ```
 crates/
   mikoshi-audio/   micro (cpal), grabación, wake word (rustpotter)
-  mikoshi-voz/     reproducción (cpal), voz y filtro robótico
+  mikoshi-voz/     oído (Silero VAD, Whisper), voz (Piper), filtro robótico y reproducción
   mikoshi-core/    binario `mikoshi` y bucle principal
 config/           ajustes (mikoshi.toml) y presets de voz (robot.toml)
 services/         servicios Python (fases siguientes)

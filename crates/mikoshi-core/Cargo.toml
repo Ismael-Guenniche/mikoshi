@@ -18,3 +18,8 @@ mikoshi-audio.workspace = true
 mikoshi-voz.workspace = true
 serde.workspace = true
 toml.workspace = true
+
+[features]
+default = ["cuda"]
+# Sin esto, Whisper va por CPU: `cargo build --no-default-features`.
+cuda = ["mikoshi-voz/cuda"]

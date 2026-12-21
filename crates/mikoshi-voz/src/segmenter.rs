@@ -1,0 +1,128 @@
+use crate::vad::{HEARING_RATE, VAD_FRAME};
+use std::collections::VecDeque;
+
+/// Trozos de VAD que caben en `ms`.
+const fn frames(ms: usize) -> usize {
+    ms * HEARING_RATE as usize / 1000 / VAD_FRAME
+}
+
+const START_THRESHOLD: f32 = 0.5;
+/// Más bajo que el de inicio para no cortar los finales de frase suaves.
+const END_THRESHOLD: f32 = 0.35;
+/// Voz seguida necesaria para dar una frase por empezada (evita clics y golpes).
+const START_FRAMES: usize = frames(96);
+/// Audio anterior al inicio que se conserva, para no perder la primera sílaba.
+const PRE_ROLL: usize = frames(320);
+/// Frase más larga: Whisper trabaja en ventanas de 30 s.
+const MAX_FRAMES: usize = frames(28_000);
+
+#[derive(Debug, PartialEq)]
+pub enum SpeechEvent {
+    /// Alguien ha empezado a hablar.
+    Started,
+    /// Frase completa, a 16 kHz.
+    Ended(Vec<f32>),
+}
+
+/// Corta el audio en frases a partir de la probabilidad de voz de cada trozo.
+pub struct Segmenter {
+    end_frames: usize,
+    recent: VecDeque<Vec<f32>>,
+    speech: Vec<f32>,
+    speaking: bool,
+    run: usize,
+    silence: usize,
+}
+
+impl Segmenter {
+    /// `end_silence_ms`: silencio que da la frase por terminada.
+    pub fn new(end_silence_ms: usize) -> Self {
+        Self {
+            end_frames: frames(end_silence_ms).max(1),
+            recent: VecDeque::new(),
+            speech: Vec::new(),
+            speaking: false,
+            run: 0,
+            silence: 0,
+        }
+    }
+
+    pub fn is_speaking(&self) -> bool {
+        self.speaking
+    }
+
+    /// Lo que se lleva oído de la frase en curso.
+    pub fn current(&self) -> &[f32] {
+        &self.speech
+    }
+
+    pub fn reset(&mut self) {
+        *self = Self::new(self.end_frames * VAD_FRAME * 1000 / HEARING_RATE as usize);
+    }
+
+    pub fn push(&mut self, frame: &[f32], probability: f32) -> Option<SpeechEvent> {
+        if !self.speaking {
+            self.recent.push_back(frame.to_vec());
+            if self.recent.len() > PRE_ROLL + START_FRAMES {
+                self.recent.pop_front();
+            }
+            self.run = if probability >= START_THRESHOLD { self.run + 1 } else { 0 };
+            if self.run < START_FRAMES {
+                return None;
+            }
+            self.speaking = true;
+            self.run = 0;
+            self.silence = 0;
+            self.speech = self.recent.drain(..).flatten().collect();
+            return Some(SpeechEvent::Started);
+        }
+
+        self.speech.extend_from_slice(frame);
+        self.silence = if probability < END_THRESHOLD { self.silence + 1 } else { 0 };
+        if self.silence < self.end_frames && self.speech.len() < MAX_FRAMES * VAD_FRAME {
+            return None;
+        }
+        self.speaking = false;
+        Some(SpeechEvent::Ended(std::mem::take(&mut self.speech)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn feed(s: &mut Segmenter, probability: f32, n: usize) -> Vec<SpeechEvent> {
+        (0..n).filter_map(|_| s.push(&[probability; VAD_FRAME], probability)).collect()
+    }
+
+    #[test]
+    fn detecta_una_frase_con_su_principio() {
+        let mut s = Segmenter::new(512);
+        assert!(feed(&mut s, 0.0, 50).is_empty());
+        assert_eq!(feed(&mut s, 0.9, 30), [SpeechEvent::Started]);
+        let end = feed(&mut s, 0.0, 16);
+        let [SpeechEvent::Ended(audio)] = end.as_slice() else {
+            panic!("debía terminar una vez: {}", end.len());
+        };
+        assert_eq!(audio.len(), (PRE_ROLL + 30 + 16) * VAD_FRAME);
+        assert!(!s.is_speaking());
+    }
+
+    #[test]
+    fn ignora_golpes_y_pausas_cortas() {
+        let mut s = Segmenter::new(512);
+        assert!(feed(&mut s, 0.9, START_FRAMES - 1).is_empty());
+        assert!(feed(&mut s, 0.0, 20).is_empty());
+        assert_eq!(feed(&mut s, 0.9, 10).len(), 1);
+        assert!(feed(&mut s, 0.0, 10).is_empty());
+        assert!(feed(&mut s, 0.9, 10).is_empty());
+        assert!(s.is_speaking());
+    }
+
+    #[test]
+    fn corta_las_frases_eternas() {
+        let mut s = Segmenter::new(512);
+        let events = feed(&mut s, 0.9, MAX_FRAMES + 5);
+        assert!(events.iter().any(|e| matches!(e, SpeechEvent::Ended(_))));
+    }
+}
