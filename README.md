@@ -87,8 +87,8 @@ Con `interrupcion = "nombre"` en `config/mikoshi.toml`, mientras habla solo se c
 
 Están en `config/personajes.toml`: nombre, wake words, umbral, voz (Piper + preset robótico), saludos, despedidas y personalidad (para la Fase 3).
 
-- **Mikoshi** ("Mikoshi", solo o con "oye", "ey" o "hey" delante): frío y preciso.
-- **Johnny** ("Johnny", "Silverhand", "Johnny Silverhand", y lo mismo con "oye", "ey" o "hey"): rockero, sarcástico y anticorporaciones.
+- **Mikoshi** ("Mikoshi", "oye Mikoshi", "ey Mikoshi"): frío y preciso.
+- **Johnny** ("Johnny", "oye Johnny", "ey Johnny", "Silverhand", "Johnny Silverhand"): rockero, sarcástico y anticorporaciones.
 
 El que oye su nombre abre la conversación. Cada wake word tiene su modelo y se entrena por separado; mientras falte el tuyo se usa el temporal, si existe.
 Los umbrales están ajustados con voz sintética: al grabar los tuyos, revísalos.

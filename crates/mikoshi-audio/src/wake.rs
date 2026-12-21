@@ -5,7 +5,6 @@ use rustpotter::{
 };
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
 /// Margen que se deja a cada lado de la palabra al recortar las muestras.
 pub const SAMPLE_MARGIN_MS: usize = 50;
@@ -14,6 +13,8 @@ const MIN_SCORES: usize = 5;
 /// Tiempo sin mejorar la puntuación que da la palabra por terminada. rustpotter espera
 /// a que baje del umbral, y con una frase detrás puede tardar segundos.
 const SETTLE_MS: usize = 200;
+/// Tras una detección, tiempo sin atender otra.
+const COOLDOWN_MS: usize = 1500;
 
 /// Una palabra que despierta a alguien.
 #[derive(Clone)]
@@ -48,8 +49,11 @@ pub struct WakeDetector {
     /// Uno por grupo: rustpotter espera lo que dure su palabra más larga, y así
     /// "johnny silverhand" no retrasa a "mikoshi".
     ears: Vec<Ear>,
-    cooldown: Duration,
-    last: Option<Instant>,
+    /// Muestras oídas y, tras una detección, hasta cuándo no se atiende otra. En audio y no en
+    /// reloj: con atasco o con un WAV, el tiempo de verdad no dice nada.
+    heard: usize,
+    deaf_until: usize,
+    cooldown: usize,
 }
 
 struct Ear {
@@ -72,19 +76,21 @@ impl WakeDetector {
         }
         Ok(Self {
             ears: groups.values().map(|g| Ear::new(g, sample_rate)).collect::<Result<_>>()?,
-            cooldown: Duration::from_millis(1500),
-            last: None,
+            heard: 0,
+            deaf_until: 0,
+            cooldown: COOLDOWN_MS * sample_rate as usize / 1000,
         })
     }
 
     pub fn feed(&mut self, samples: &[f32]) -> Option<WakeEvent> {
+        self.heard += samples.len();
         // Todos oyen todo, aunque uno ya haya acertado: si no, perderían el hilo.
         let events: Vec<WakeEvent> = self.ears.iter_mut().filter_map(|e| e.feed(samples)).collect();
         let event = events.into_iter().max_by(|a, b| a.score.total_cmp(&b.score))?;
-        if self.last.is_some_and(|t| t.elapsed() < self.cooldown) {
+        if self.heard < self.deaf_until {
             return None;
         }
-        self.last = Some(Instant::now());
+        self.deaf_until = self.heard + self.cooldown;
         self.ears.iter_mut().for_each(Ear::reset);
         Some(event)
     }

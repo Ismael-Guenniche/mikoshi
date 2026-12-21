@@ -149,8 +149,8 @@ mod tests {
     #[test]
     fn rechaza_palabras_cortas_repetidas_y_rutas() {
         for (from, to) in [
-            ("    \"johnny\",", "    \"john\","),
-            ("    \"johnny\",", "    \"mikoshi\","),
+            ("[\"johnny\",", "[\"john\","),
+            ("[\"johnny\",", "[\"mikoshi\","),
             ("# rvc = \"johnny.pth\"", "rvc = \"../johnny.pth\""),
         ] {
             let bad = BUILTIN.replace(from, to);

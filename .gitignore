@@ -12,3 +12,6 @@ __pycache__/
 /cache
 /muestras-temp
 /.herramientas
+# Cola de tareas de Claude y su avance
+/COLA.md
+/ESTADO.md
