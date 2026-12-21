@@ -2,7 +2,7 @@ mod config;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use config::Config;
+use config::{pick, Config};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -55,9 +55,9 @@ enum Cmd {
         #[arg(short, long)]
         debug: bool,
     },
-    /// Dice un texto en voz alta
+    /// Dice un texto en voz alta; sin texto, una frase de activación al azar
     Decir {
-        texto: String,
+        texto: Option<String>,
         /// Orden de preferencia de la salida de audio, separado por comas
         #[arg(short, long)]
         salida: Option<String>,
@@ -96,7 +96,7 @@ fn main() -> Result<()> {
         Cmd::Probar { wav, umbral } => probar(&wav, umbral),
         Cmd::Escuchar { umbral, micro, debug } => escuchar(umbral, micro.as_deref(), debug),
         Cmd::Decir { texto, salida, robot, guardar } => {
-            decir(&texto, salida.as_deref(), robot.as_deref(), guardar.as_deref())
+            decir(texto.as_deref(), salida.as_deref(), robot.as_deref(), guardar.as_deref())
         }
         Cmd::Robot { wav, preset, guardar, salida } => {
             robot(&wav, preset.as_deref(), guardar.as_deref(), salida.as_deref())
@@ -122,13 +122,13 @@ fn micros() -> Result<()> {
 }
 
 fn decir(
-    texto: &str,
+    texto: Option<&str>,
     salida: Option<&str>,
     robot: Option<&str>,
     guardar: Option<&Path>,
 ) -> Result<()> {
     let config = Config::load(Path::new(CONFIG))?;
-    let frases = split_phrases(texto);
+    let frases = split_phrases(texto.unwrap_or_else(|| pick(&config.phrases.wake, None)));
     anyhow::ensure!(!frases.is_empty(), "Texto vacío. Nada que decir");
     let preset = match robot {
         Some(SIN_FILTRO) => None,

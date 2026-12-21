@@ -4,7 +4,7 @@ Proyecto personal de Ismael (1º DAW). Asistente de voz 24/7 para Windows. Antes
 
 ## Identidad
 - Mikoshi es la cámara de IAs: cada modelo (Whisper, Piper, LLM local, Gemini, Claude Code) es un "alma" que despierta cuando la necesita.
-- Personalidad fría y precisa, frases cortas. Se aplica a los textos de consola y a lo que diga en voz alta.
+- Personalidad fría y precisa, frases cortas. Se aplica a los textos de consola y a lo que diga en voz alta. Nada de "¿qué necesitas?" ni entusiasmo falso. Sus frases están en `config/mikoshi.toml`.
 
 ## Reglas
 - Responde y comenta en español.

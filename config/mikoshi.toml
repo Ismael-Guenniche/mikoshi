@@ -1,5 +1,22 @@
 # Ajustes de Mikoshi. Se leen al arrancar: no hace falta recompilar.
 
+# Lo que dice Mikoshi. Elige una al azar, sin repetir la anterior.
+[frases]
+activacion = [
+    "Te escucho.",
+    "Adelante.",
+    "Conexión establecida.",
+    "Habla.",
+    "Enlace activo.",
+    "Presente.",
+]
+despedida = [
+    "Desconexión.",
+    "Vuelvo a la cámara.",
+    "Enlace cerrado.",
+    "Silencio.",
+]
+
 # Cómo decirle a la voz las palabras que lee mal: con otra grafía o con fonemas entre [[ ]].
 [pronunciacion]
 mikoshi = "[[mik'oSi]]"
