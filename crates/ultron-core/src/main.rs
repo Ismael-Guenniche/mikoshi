@@ -62,13 +62,16 @@ fn main() -> Result<()> {
 
 fn micros() -> Result<()> {
     println!("Micros disponibles:");
-    for name in list_input_devices()? {
+    let names = list_input_devices()?;
+    for name in &names {
         println!("  - {name}");
     }
-    let prio: Vec<String> = DEFAULT_PRIORITY.iter().map(|s| s.to_string()).collect();
     println!("\nOrden de preferencia: {}", DEFAULT_PRIORITY.join(" > "));
-    match best_available(&prio) {
-        Some(i) => println!("Usaría: {}", DEFAULT_PRIORITY[i]),
+    let elegido = DEFAULT_PRIORITY
+        .iter()
+        .find_map(|p| names.iter().find(|n| n.to_lowercase().contains(p)));
+    match elegido {
+        Some(name) => println!("Usaría: {name}"),
         None => println!("Ninguno de la lista: usaría el micro por defecto de Windows"),
     }
     Ok(())
