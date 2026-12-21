@@ -8,7 +8,7 @@ Núcleo en **Rust** (ligero y siempre encendido) + servicios en **Python** para 
 
 - [x] Fase 0: workspace de Cargo
 - [x] Fase 1: captura de micro + wake word "Ultron" (rustpotter)
-- [ ] Fase 2: conversación en tiempo real (Whisper + Piper + voz robótica) — en curso, paso 1 de 8 hecho
+- [ ] Fase 2: conversación en tiempo real (Whisper + Piper + voz robótica) — en curso, pasos 1 y 2 de 8 hechos
 - [ ] Fase 3: router híbrido (Ollama → Gemini CLI / Claude Code CLI)
 - [ ] Fase 4: herramientas y permisos
 - [ ] Fase 5: interfaz Tauri (bandeja, burbuja, panel)
@@ -30,6 +30,8 @@ cargo build --release
 .\target\release\ultron escuchar -u 0.45 -d       # umbral más sensible + nivel de audio
 .\target\release\ultron probar clip.wav           # pasa un WAV por el detector
 .\target\release\ultron decir "Hola"              # lo dice en voz alta
+.\target\release\ultron decir "Hola" -r fuerte    # con voz robótica
+.\target\release\ultron robot clip.wav           # pasa un WAV por el filtro robótico
 ```
 
 ### Micro automático
@@ -38,20 +40,26 @@ Sin `-m`, Ultron elige el micro por orden de preferencia: **HyperX SoloCast > G5
 Si el micro se desconecta, cambia solo al siguiente. Cada 30 s mira si ha vuelto uno mejor y se pasa a él.
 Puedes poner tu propio orden: `-m "solocast,wireless,usb"`.
 
+Si salta solo sin decir "Ultron", sube el umbral (`-u 0.6`). Si no te oye, bájalo (`-u 0.4`) o graba más muestras.
+
 ### Salida de audio
 
 `ultron decir` usa los **G522 (inalámbrico > USB)** y, si no están, la salida por defecto de Windows. Para elegir otra: `-s "altavoces"`.
 De momento habla con la voz española que trae Windows; Piper la sustituirá en el paso 3 de la Fase 2 (`docs/FASE2.md`).
 
-Si salta solo sin decir "Ultron", sube el umbral (`-u 0.6`). Si no te oye, bájalo (`-u 0.4`) o graba más muestras.
+### Voz robótica
+
+Presets `suave`, `media` y `fuerte` en `config/robot.toml`: puedes ajustarlos o crear otros sin recompilar.
+`ultron robot clip.wav -p fuerte -g salida.wav` guarda el resultado en vez de reproducirlo.
 
 ## Estructura
 
 ```
 crates/
   ultron-audio/   micro (cpal), grabación, wake word (rustpotter)
-  ultron-voz/     reproducción (cpal) y voz
+  ultron-voz/     reproducción (cpal), voz y filtro robótico
   ultron-core/    binario `ultron` y bucle principal
+config/           ajustes (presets de voz robótica)
 services/         servicios Python (fases siguientes)
 docs/PLAN.md      plan completo
 ```

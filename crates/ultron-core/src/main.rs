@@ -1,16 +1,17 @@
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use ultron_audio::{
     best_available, build_wakeword, list_input_devices, parse_priority, record_samples, Mic,
     WakeDetector, DEFAULT_PRIORITY,
 };
-use ultron_voz::{Player, Tts, WindowsTts, DEFAULT_OUTPUT_PRIORITY};
+use ultron_voz::{robotize, Audio, Player, RobotConfig, Tts, WindowsTts, DEFAULT_OUTPUT_PRIORITY};
 
 const SAMPLES_DIR: &str = "muestras";
 const MODEL_PATH: &str = "modelos/ultron.rpw";
+const ROBOT_CONFIG: &str = "config/robot.toml";
 
 #[derive(Parser)]
 #[command(name = "ultron", version, about = "Ultron: asistente de voz 24/7")]
@@ -50,6 +51,22 @@ enum Cmd {
         /// Orden de preferencia de la salida de audio, separado por comas
         #[arg(short, long)]
         salida: Option<String>,
+        /// Preset robótico (suave, media, fuerte...); sin esto, voz normal
+        #[arg(short, long)]
+        robot: Option<String>,
+    },
+    /// Pasa un WAV por el filtro robótico y lo reproduce o lo guarda
+    Robot {
+        wav: PathBuf,
+        /// Preset de config/robot.toml; sin esto, el de por defecto
+        #[arg(short, long)]
+        preset: Option<String>,
+        /// Guarda el resultado en este WAV en vez de reproducirlo
+        #[arg(short, long)]
+        guardar: Option<PathBuf>,
+        /// Orden de preferencia de la salida de audio, separado por comas
+        #[arg(short, long)]
+        salida: Option<String>,
     },
 }
 
@@ -65,7 +82,10 @@ fn main() -> Result<()> {
         Cmd::Entrenar => entrenar(),
         Cmd::Probar { wav, umbral } => probar(&wav, umbral),
         Cmd::Escuchar { umbral, micro, debug } => escuchar(umbral, micro.as_deref(), debug),
-        Cmd::Decir { texto, salida } => decir(&texto, salida.as_deref()),
+        Cmd::Decir { texto, salida, robot } => decir(&texto, salida.as_deref(), robot.as_deref()),
+        Cmd::Robot { wav, preset, guardar, salida } => {
+            robot(&wav, preset.as_deref(), guardar.as_deref(), salida.as_deref())
+        }
     }
 }
 
@@ -86,17 +106,45 @@ fn micros() -> Result<()> {
     Ok(())
 }
 
-fn decir(texto: &str, salida: Option<&str>) -> Result<()> {
+fn decir(texto: &str, salida: Option<&str>, robot: Option<&str>) -> Result<()> {
     anyhow::ensure!(!texto.trim().is_empty(), "No hay nada que decir: el texto está vacío");
+    let mut tts = WindowsTts::new()?;
+    let mut audio = tts.synthesize(texto)?;
+    if let Some(preset) = robot {
+        let config = RobotConfig::load(Path::new(ROBOT_CONFIG))?;
+        audio = robotize(&audio, config.preset(Some(preset))?);
+    }
+    println!("Voz: {}", tts.voice_name);
+    reproducir(&audio, salida)
+}
+
+fn robot(
+    wav: &Path,
+    preset: Option<&str>,
+    guardar: Option<&Path>,
+    salida: Option<&str>,
+) -> Result<()> {
+    let config = RobotConfig::load(Path::new(ROBOT_CONFIG))?;
+    let audio = robotize(&Audio::load_wav(wav)?, config.preset(preset)?);
+    println!("Preset: {}", preset.unwrap_or(&config.default));
+    match guardar {
+        Some(path) => {
+            audio.save_wav(path)?;
+            println!("Guardado en {}", path.display());
+            Ok(())
+        }
+        None => reproducir(&audio, salida),
+    }
+}
+
+fn reproducir(audio: &Audio, salida: Option<&str>) -> Result<()> {
     let priority = match salida {
         Some(s) => parse_priority(Some(s)),
         None => DEFAULT_OUTPUT_PRIORITY.iter().map(|s| s.to_string()).collect(),
     };
-    let mut tts = WindowsTts::new()?;
-    let audio = tts.synthesize(texto)?;
     let player = Player::open_priority(&priority)?;
-    println!("🔊 {} en \"{}\"", tts.voice_name, player.device_name);
-    player.play(&audio);
+    println!("🔊 {}", player.device_name);
+    player.play(audio);
     player.wait()
 }
 
