@@ -24,11 +24,18 @@ pub fn is_only_name(heard: &str) -> bool {
 fn without_name(text: &str) -> Vec<String> {
     let mut words = words(text);
     // El nombre solo cuenta al principio o al final, como al dirigirse a alguien.
-    if words.last().is_some_and(|w| is_name(w)) {
-        words.pop();
+    // A veces llega partido en dos: "Nico si, para".
+    for n in [1, 2] {
+        if words.len() >= n && is_name(&words[words.len() - n..].concat()) {
+            words.truncate(words.len() - n);
+            break;
+        }
     }
-    if words.first().is_some_and(|w| is_name(w)) {
-        words.remove(0);
+    for n in [1, 2] {
+        if words.len() >= n && is_name(&words[..n].concat()) {
+            words.drain(..n);
+            break;
+        }
     }
     words
 }
@@ -82,10 +89,10 @@ mod tests {
 
     #[test]
     fn sale_solo_si_es_toda_la_frase() {
-        for yes in ["Para.", "¡Gracias, Mikoshi!", "Micosi, para", "Eso es todo.", "Adios", "Gracias, Nicosia.", "Eso es todo, gracias."] {
+        for yes in ["Para.", "¡Gracias, Mikoshi!", "Micosi, para", "Eso es todo.", "Adios", "Gracias, Nicosia.", "Eso es todo, gracias.", "Nico si para."] {
             assert!(matches(yes, &list()), "{yes}");
         }
-        for no in ["¿Para qué sirve esto?", "Gracias por nada", "", "Mikoshi", "Para el servidor"] {
+        for no in ["¿Para qué sirve esto?", "Gracias por nada", "", "Mikoshi", "Para el servidor", "Mi cocina, gracias"] {
             assert!(!matches(no, &list()), "{no}");
         }
     }

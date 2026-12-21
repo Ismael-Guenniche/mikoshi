@@ -5,7 +5,7 @@ use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextPar
 /// Por debajo de un segundo Whisper no devuelve nada, así que se rellena con silencio.
 const MIN_SAMPLES: usize = 17_600;
 /// Pista de contexto: así escribe bien los nombres propios.
-const PROMPT: &str = "Mikoshi, Claude, Gemini, Ollama, Whisper, Piper.";
+const PROMPT: &str = "Oye, Mikoshi. Mikoshi, abre Claude. Gracias, Mikoshi.";
 const NO_SPEECH: f32 = 0.8;
 
 /// Whisper: de voz a texto en español.

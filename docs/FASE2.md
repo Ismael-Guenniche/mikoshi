@@ -20,9 +20,9 @@
    - Medido en la RTX 3060: Whisper carga en ~0,6 s y transcribe 5,7 s de voz en ~350 ms.
 5. Bucle completo: wake word → escuchar → transcribir → responder (eco) → hablar. ✅
    - Dos procesos: el residente solo oye el wake word; el de conversación carga las almas y muere al dormirse. CUDA y ONNX Runtime no devuelven la memoria de otra forma (se quedaban 448 MB).
-6. Barge-in: VAD sobre el micro mientras habla; si detecta voz, corta la reproducción en <150 ms y vuelve a escuchar.
+6. Barge-in: VAD sobre el micro mientras habla; si detecta voz, corta la reproducción en <150 ms y vuelve a escuchar. ✅ (78-113 ms en simulación)
    - **Condición:** asume cascos (G522, o SoloCast como micro con el audio en los cascos). Con altavoces, el micro oiría a Mikoshi y se interrumpiría solo: haría falta cancelación de eco (AEC), que queda fuera de la Fase 2.
-7. Modo conversación: sin repetir "Mikoshi" hasta 12 s de silencio (configurable) o al decir una palabra de salida (lista configurable).
+7. Modo conversación: sin repetir "Mikoshi" hasta 12 s de silencio (configurable) o al decir una palabra de salida (lista configurable). ✅
 8. Medir latencia (fin de frase → primer audio, objetivo 1-2 s), VRAM y RAM en reposo; release sin warnings, README y commits.
 
 ## Decisiones (21-12-2026)
