@@ -83,6 +83,8 @@ Son dos procesos: el residente (micro y wake word, unos 15 MB) y el de conversac
 Puedes interrumpirle hablando. Su propia voz se resta del micro (cancelación de eco, `docs/AEC.md`), así que no se corta solo.
 Con `interrupcion = "nombre"` en `config/mikoshi.toml`, mientras habla solo se calla si dices su wake word.
 
+Si Whisper escribe mal un nombre, añádelo a `vocabulario` en `config/mikoshi.toml`.
+
 ### Personajes
 
 Están en `config/personajes.toml`: nombre, wake words, umbral, voz (Piper + preset robótico), saludos, despedidas y personalidad (para la Fase 3).

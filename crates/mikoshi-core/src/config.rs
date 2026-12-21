@@ -14,8 +14,28 @@ const BUILTIN: &str = include_str!("../../../config/mikoshi.toml");
 pub struct Config {
     #[serde(rename = "conversacion")]
     pub conversation: Conversation,
+    #[serde(default)]
+    pub whisper: Hints,
     #[serde(rename = "pronunciacion", default)]
     pub pronunciation: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hints {
+    /// Palabras que Whisper no conoce y tiene que escribir bien.
+    #[serde(rename = "vocabulario", default)]
+    vocabulary: Vec<String>,
+}
+
+impl Hints {
+    /// La pista de Whisper: una frase con las palabras. Vacía, sin pista.
+    pub fn prompt(&self) -> String {
+        if self.vocabulary.is_empty() {
+            return String::new();
+        }
+        format!("{}.", self.vocabulary.join(", "))
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -113,6 +133,8 @@ mod tests {
         let config = Config::parse(BUILTIN).unwrap();
         assert!(config.pronunciation.contains_key("mikoshi"));
         assert!(config.conversation.cancel_echo);
+        assert_eq!(config.whisper.prompt(), "Mikoshi, Johnny, Silverhand, choom, Night City.");
+        assert_eq!(Hints::default().prompt(), "");
         assert_eq!(config.conversation.interruption, Interruption::Voice);
         let by_name = BUILTIN.replace("interrupcion = \"voz\"", "interrupcion = \"nombre\"");
         assert_eq!(Config::parse(&by_name).unwrap().conversation.interruption, Interruption::Name);

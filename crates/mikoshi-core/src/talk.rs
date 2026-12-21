@@ -98,7 +98,7 @@ impl Assistant {
     ) -> Result<Self> {
         let souls = Souls::new(
             Voice::new(&config, &characters, None)?,
-            characters::whisper_prompt(&characters),
+            config.whisper.prompt(),
         );
         Ok(Self {
             config,

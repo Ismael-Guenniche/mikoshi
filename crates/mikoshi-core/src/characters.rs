@@ -118,15 +118,6 @@ pub fn woken_by(characters: &[Character], word: &str) -> Option<usize> {
     characters.iter().position(|c| c.wake_words.iter().any(|w| w == word))
 }
 
-/// Pista para que Whisper escriba bien los nombres. Sin palabras de salida: con ruido,
-/// Whisper repite lo que hay aquí.
-pub fn whisper_prompt(characters: &[Character]) -> String {
-    let mut prompt: Vec<String> =
-        characters.iter().map(|c| format!("{}, abre Claude.", c.name)).collect();
-    prompt.extend(characters.iter().map(|c| format!("¿Qué hora es, {}?", c.name)));
-    prompt.join(" ")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

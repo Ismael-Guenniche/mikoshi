@@ -1,6 +1,6 @@
-use crate::characters::{self, whisper_prompt};
+use crate::config::Config;
 use crate::hearing::Hearing;
-use crate::{END_SILENCE_MS, VAD_MODEL, WHISPER_MODEL};
+use crate::{CONFIG, END_SILENCE_MS, VAD_MODEL, WHISPER_MODEL};
 use anyhow::{Context, Result};
 use mikoshi_audio::{parse_priority, Mic};
 use mikoshi_voz::{Audio, SpeechEvent, Whisper, HEARING_RATE};
@@ -16,7 +16,7 @@ const PARTIAL_EVERY: Duration = Duration::from_millis(700);
 
 fn load_whisper() -> Result<Whisper> {
     let start = Instant::now();
-    let whisper = Whisper::load(Path::new(WHISPER_MODEL), whisper_prompt(&characters::load()?))?;
+    let whisper = Whisper::load(Path::new(WHISPER_MODEL), Config::load(Path::new(CONFIG))?.whisper.prompt())?;
     println!("Whisper listo en {} ms", start.elapsed().as_millis());
     Ok(whisper)
 }

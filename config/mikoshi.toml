@@ -16,6 +16,10 @@ interrupcion = "voz"
 # Quita del micro su propia voz. Sin esto se interrumpe solo; false solo sirve para comparar
 cancelar_eco = true
 
+[whisper]
+# Nombres y palabras raras que tiene que escribir bien. Pocas: con ruido, Whisper puede repetir lo que hay aquí
+vocabulario = ["Mikoshi", "Johnny", "Silverhand", "choom", "Night City"]
+
 # Cómo decirle a la voz las palabras que lee mal: con otra grafía o con fonemas entre [[ ]].
 [pronunciacion]
 mikoshi = "[[mik'oSi]]"
