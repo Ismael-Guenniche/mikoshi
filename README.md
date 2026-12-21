@@ -10,7 +10,7 @@ Núcleo en **Rust** (ligero y siempre encendido) + servicios en **Python** para 
 
 - [x] Fase 0: workspace de Cargo
 - [x] Fase 1: captura de micro + wake word "Mikoshi" (rustpotter)
-- [ ] Fase 2: conversación en tiempo real (Whisper + Piper + voz robótica) — en curso, pasos 1 a 5 de 8 hechos
+- [x] Fase 2: conversación en tiempo real (Whisper + Piper + voz robótica) — falta probarla con voz real
 - [ ] Fase 3: router híbrido (Ollama → Gemini CLI / Claude Code CLI)
 - [ ] Fase 4: herramientas y permisos
 - [ ] Fase 5: interfaz Tauri (bandeja, burbuja, panel)

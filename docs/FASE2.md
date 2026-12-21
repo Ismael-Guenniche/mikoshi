@@ -23,7 +23,7 @@
 6. Barge-in: VAD sobre el micro mientras habla; si detecta voz, corta la reproducción en <150 ms y vuelve a escuchar. ✅ (78-113 ms en simulación)
    - **Condición:** asume cascos (G522, o SoloCast como micro con el audio en los cascos). Con altavoces, el micro oiría a Mikoshi y se interrumpiría solo: haría falta cancelación de eco (AEC), que queda fuera de la Fase 2.
 7. Modo conversación: sin repetir "Mikoshi" hasta 12 s de silencio (configurable) o al decir una palabra de salida (lista configurable). ✅
-8. Medir latencia (fin de frase → primer audio, objetivo 1-2 s), VRAM y RAM en reposo; release sin warnings, README y commits.
+8. Medir latencia (fin de frase → primer audio, objetivo 1-2 s), VRAM y RAM en reposo; release sin warnings, README y commits. ✅ Números en `docs/NOCHE.md`; falta repetirlos con el micro y la voz reales.
 
 ## Decisiones (21-12-2026)
 - **P1 · Motor TTS:** B) Piper, con voces es_ES.
