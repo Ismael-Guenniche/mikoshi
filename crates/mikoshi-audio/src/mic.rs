@@ -1,6 +1,6 @@
 use anyhow::{anyhow, Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{Device, FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
+use cpal::{Device, ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::time::{Duration, SystemTime};
 
@@ -129,7 +129,11 @@ where
                 .collect();
             let _ = tx.try_send(Chunk { samples, at });
         },
-        |err| eprintln!("[micro] error: {err}"),
+        |err| match err.kind() {
+            // Avisos: el micro sigue oyendo.
+            ErrorKind::Xrun | ErrorKind::RealtimeDenied | ErrorKind::DeviceChanged => {}
+            _ => eprintln!("[micro] error: {err}"),
+        },
         None,
     )?;
     Ok(stream)
