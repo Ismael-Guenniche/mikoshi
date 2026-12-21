@@ -1351,6 +1351,17 @@ dependencies = [
  "ctrlc",
  "hound",
  "ultron-audio",
+ "ultron-voz",
+]
+
+[[package]]
+name = "ultron-voz"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cpal",
+ "hound",
+ "windows",
 ]
 
 [[package]]

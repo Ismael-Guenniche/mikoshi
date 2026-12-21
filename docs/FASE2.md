@@ -11,7 +11,8 @@
 - Fase 2 no tiene cerebro todavía: la respuesta es un eco o una frase fija (el router llega en la Fase 3).
 
 ## Pasos
-1. Crate `ultron-voz` + reproducción de audio con cpal (salida a los G522) y comando `ultron decir "texto"`.
+1. Crate `ultron-voz` + reproducción de audio con cpal (salida a los G522) y comando `ultron decir "texto"`. ✅
+   - Hasta el paso 3 habla con la voz es-ES que trae Windows (sin instalar nada), detrás del trait `Tts` que implementará Piper.
 2. Filtro robótico en Rust (modulador en anillo + comb/flanger + ligero bitcrush + pitch), con presets ajustables en un TOML. Comando `ultron robot entrada.wav`.
 3. TTS local en español con Piper (voz es_ES) en Rust mediante `ort`, con generación por frases para empezar a hablar antes de terminar.
 4. STT con whisper-rs + CUDA (large-v3-turbo q5): Silero VAD para cortar frases, ventana deslizante y texto parcial en consola. Comando `ultron transcribir`.

@@ -7,6 +7,7 @@ use ultron_audio::{
     best_available, build_wakeword, list_input_devices, parse_priority, record_samples, Mic,
     WakeDetector, DEFAULT_PRIORITY,
 };
+use ultron_voz::{Player, Tts, WindowsTts, DEFAULT_OUTPUT_PRIORITY};
 
 const SAMPLES_DIR: &str = "muestras";
 const MODEL_PATH: &str = "modelos/ultron.rpw";
@@ -43,6 +44,13 @@ enum Cmd {
         #[arg(short, long)]
         debug: bool,
     },
+    /// Dice un texto en voz alta
+    Decir {
+        texto: String,
+        /// Orden de preferencia de la salida de audio, separado por comas
+        #[arg(short, long)]
+        salida: Option<String>,
+    },
 }
 
 fn main() -> Result<()> {
@@ -57,6 +65,7 @@ fn main() -> Result<()> {
         Cmd::Entrenar => entrenar(),
         Cmd::Probar { wav, umbral } => probar(&wav, umbral),
         Cmd::Escuchar { umbral, micro, debug } => escuchar(umbral, micro.as_deref(), debug),
+        Cmd::Decir { texto, salida } => decir(&texto, salida.as_deref()),
     }
 }
 
@@ -75,6 +84,20 @@ fn micros() -> Result<()> {
         None => println!("Ninguno de la lista: usaría el micro por defecto de Windows"),
     }
     Ok(())
+}
+
+fn decir(texto: &str, salida: Option<&str>) -> Result<()> {
+    anyhow::ensure!(!texto.trim().is_empty(), "No hay nada que decir: el texto está vacío");
+    let priority = match salida {
+        Some(s) => parse_priority(Some(s)),
+        None => DEFAULT_OUTPUT_PRIORITY.iter().map(|s| s.to_string()).collect(),
+    };
+    let mut tts = WindowsTts::new()?;
+    let audio = tts.synthesize(texto)?;
+    let player = Player::open_priority(&priority)?;
+    println!("🔊 {} en \"{}\"", tts.voice_name, player.device_name);
+    player.play(&audio);
+    player.wait()
 }
 
 fn grabar(n: usize, segundos: f32, micro: Option<&str>) -> Result<()> {
