@@ -10,29 +10,36 @@ pub const CLOSED: u8 = b'.';
 const WAKE: u8 = 1;
 const RATE: u8 = 2;
 const SAMPLES: u8 = 3;
+const WORD: u8 = 4;
 /// Un trozo mayor es que el flujo se ha descuadrado.
 const MAX_SAMPLES: usize = 1 << 20;
+const MAX_WORD: usize = 256;
 
 #[derive(Debug, PartialEq)]
 pub enum Message {
-    /// Han dicho el wake word.
-    Wake,
+    /// Han dicho este wake word.
+    Wake(String),
     /// Frecuencia de muestreo de lo que viene detrás.
     Rate(u32),
+    /// Cómo ha sonado el wake word.
+    Word(Vec<f32>),
     Samples(Vec<f32>),
 }
 
 impl Message {
     pub fn write(&self, out: &mut impl Write) -> std::io::Result<()> {
         let (kind, value) = match self {
-            Self::Wake => (WAKE, 0),
+            Self::Wake(word) => (WAKE, word.len() as u32),
             Self::Rate(rate) => (RATE, *rate),
+            Self::Word(samples) => (WORD, samples.len() as u32),
             Self::Samples(samples) => (SAMPLES, samples.len() as u32),
         };
         let mut bytes = vec![kind];
         bytes.extend(value.to_le_bytes());
-        if let Self::Samples(samples) = self {
-            bytes.extend(samples.iter().flat_map(|s| s.to_le_bytes()));
+        match self {
+            Self::Wake(word) => bytes.extend(word.as_bytes()),
+            Self::Word(samples) | Self::Samples(samples) => bytes.extend(samples.iter().flat_map(|s| s.to_le_bytes())),
+            Self::Rate(_) => {}
         }
         out.write_all(&bytes)?;
         out.flush()
@@ -47,17 +54,22 @@ impl Message {
         }
         let value = u32::from_le_bytes([head[1], head[2], head[3], head[4]]);
         Ok(Some(match head[0] {
-            WAKE => Self::Wake,
+            WAKE if value as usize <= MAX_WORD => {
+                let mut bytes = vec![0u8; value as usize];
+                input.read_exact(&mut bytes)?;
+                Self::Wake(String::from_utf8(bytes)?)
+            }
             RATE => Self::Rate(value),
-            SAMPLES if value as usize <= MAX_SAMPLES => {
+            kind @ (SAMPLES | WORD) if value as usize <= MAX_SAMPLES => {
                 let mut bytes = vec![0u8; value as usize * 4];
                 input.read_exact(&mut bytes)?;
-                Self::Samples(
-                    bytes
-                        .chunks_exact(4)
-                        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-                        .collect(),
-                )
+                let samples =
+                    bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+                if kind == WORD {
+                    Self::Word(samples)
+                } else {
+                    Self::Samples(samples)
+                }
             }
             kind => bail!("Mensaje desconocido entre procesos: {kind}"),
         }))
@@ -72,8 +84,9 @@ mod tests {
     fn lo_escrito_se_lee_igual() {
         let sent = [
             Message::Rate(48_000),
-            Message::Wake,
+            Message::Wake("johnny silverhand".into()),
             Message::Samples(vec![0.5, -1.0, 0.25]),
+            Message::Word(vec![0.125]),
             Message::Samples(vec![]),
         ];
         let mut bytes = Vec::new();

@@ -2,6 +2,7 @@
 #
 # tono            semitonos (negativo = más grave)
 # vocoder_hz      nota fija de la voz sintética; vocoder_mezcla: 0 (nada) a 1 (solo máquina)
+# raspado         voz rota, de garganta castigada: 0 (nada) a 1; si falta, 0
 # anillo_hz       frecuencia del modulador en anillo; anillo_mezcla: 0 a 1
 # comb_ms         retardo del eco metálico; comb_realimentacion: 0 a 0.95; comb_mezcla: 0 a 1
 # flanger_ms      cuánto oscila ese retardo (como mucho comb_ms); flanger_hz: a qué velocidad
@@ -25,6 +26,21 @@ flanger_hz = 0.15
 bits = 12
 crush_mezcla = 0.1
 ganancia = 1.4
+
+# La voz de Johnny: grave y rasgada, humana, sin vocoder
+[presets.johnny]
+tono = -2.5
+raspado = 0.55
+anillo_hz = 30.0
+anillo_mezcla = 0.0
+comb_ms = 5.0
+comb_realimentacion = 0.0
+comb_mezcla = 0.0
+flanger_ms = 0.0
+flanger_hz = 0.0
+bits = 16
+crush_mezcla = 0.0
+ganancia = 1.5
 
 # Limpia y tranquila, tipo JARVIS
 [presets.suave]

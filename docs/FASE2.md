@@ -35,3 +35,13 @@
 - **P7 · Descarga de la VRAM:** B) tras 15 min sin uso.
 - **P8 · VAD:** A) Silero VAD (ONNX).
 - **P9 · Instalaciones:** A) pedir permiso al llegar al paso, antes de instalar cualquier programa (CUDA Toolkit, CMake, LLVM, espeak-ng) o descargar cualquier modelo.
+
+## Añadido: de un tirón y personajes (21-12-2026)
+Todo medido con voz sintética (la misma que entrena los modelos temporales) y WAVs simulados, en mudo. Falta la voz real.
+
+- **De un tirón:** el residente guarda 3 s de micro. Al detectar, pasa el audio desde el final de la palabra, y la propia palabra como contexto para Whisper: sin ella entendía mal órdenes cortas como "para".
+- **Bip o saludo:** con 250 ms de voz tras el nombre, bip. Si no, saludo a 1,0 s del final de la palabra.
+- **Fin de frase → voz, arrancando en frío:** 0,9 s en frases de más de ~2 s; 1,3-2,0 s en las cortas, porque Whisper (~1,2 s) y Piper (~1,8 s) aún están cargando. Con el proceso ya abierto, 0,9 s.
+- **La primera vez** que habla un personaje, o si cambias sus frases o su preset, tarda 1-2 s más: prepara sus frases fijas.
+- **Wake words:** 14 de 14 frases, cada una con su personaje. De 10 frases normales, salta con "Mi cocina está hecha..." (Mikoshi). Johnny necesita umbral 0,62: con 0,5 saltaba con "yo no" o "ya ni".
+- "Johnny" a secas se detecta 0,8 s después: espera por si sigue "Silverhand". Mikoshi, 0,3 s.

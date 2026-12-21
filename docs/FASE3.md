@@ -28,7 +28,7 @@ Es una muestra pequeña: el paso 2 la amplía.
 ## Pasos
 1. Cliente de Ollama con streaming y corte por frases. Comando `mikoshi preguntar "texto"`, sin voz.
 2. Router: tool calling con `elegir_alma`. Batería de ~40 frases reales con su destino correcto; objetivo ≥ 90 %.
-3. Personalidad: prompt frío y corto (1-2 frases habladas, sin markdown ni emojis) y memoria de la conversación.
+3. Personalidad: la del personaje que haya despertado (`personalidad` en `config/personajes.toml`), en corto (1-2 frases habladas, sin markdown ni emojis) y memoria de la conversación.
 4. Adaptador de Claude Code: `claude -p --output-format stream-json`, en una carpeta de trabajo fija y **sin permisos de escritura** hasta la Fase 4.
 5. Adaptador de Antigravity (según P1). Primero, comprobar que no se cuelga en Windows.
 6. Avisos de espera: si la respuesta tarda más de ~1,5 s, una frase fría ("Consultando a Claude.").

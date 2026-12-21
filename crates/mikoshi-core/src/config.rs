@@ -12,21 +12,10 @@ const BUILTIN: &str = include_str!("../../../config/mikoshi.toml");
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-    #[serde(rename = "frases")]
-    pub phrases: Phrases,
     #[serde(rename = "conversacion")]
     pub conversation: Conversation,
     #[serde(rename = "pronunciacion", default)]
     pub pronunciation: BTreeMap<String, String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Phrases {
-    #[serde(rename = "activacion")]
-    pub wake: Vec<String>,
-    #[serde(rename = "despedida")]
-    pub farewell: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -78,10 +67,6 @@ impl Config {
 
     fn parse(text: &str) -> Result<Self> {
         let config: Self = toml::from_str(text)?;
-        ensure!(
-            !config.phrases.wake.is_empty() && !config.phrases.farewell.is_empty(),
-            "Hace falta al menos una frase de activación y una de despedida"
-        );
         let conversation = &config.conversation;
         ensure!(
             (1.0..=3600.0).contains(&conversation.silence_s),

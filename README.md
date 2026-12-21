@@ -52,13 +52,17 @@ La primera compilación con CUDA tarda unos 10 minutos. Las siguientes, menos de
 ```powershell
 cargo build --release
 .\target\release\mikoshi micros                    # lista los micros
+.\target\release\mikoshi personajes                # quién hay y qué le falta a cada uno
 .\target\release\mikoshi grabar -n 10              # graba 10 veces "Mikoshi"
 .\target\release\mikoshi entrenar                  # crea modelos/mikoshi.rpw
-.\target\release\mikoshi entrenar --temporal       # wake word provisional con voz sintética (mikoshi-temp.rpw)
+.\target\release\mikoshi grabar --palabra johnny   # lo mismo con otro wake word
+.\target\release\mikoshi entrenar --palabra johnny
+.\target\release\mikoshi entrenar --temporal       # todos, provisionales, con voz sintética (*-temp.rpw)
 .\target\release\mikoshi escuchar                  # se queda escuchando 24/7
-.\target\release\mikoshi escuchar -u 0.45 -d       # umbral más sensible + nivel de audio
+.\target\release\mikoshi escuchar -u 0.45 -d       # mismo umbral para todos + nivel de audio
 .\target\release\mikoshi probar clip.wav           # pasa un WAV por el detector
 .\target\release\mikoshi decir "Hola"              # lo dice en voz alta
+.\target\release\mikoshi decir "Hola" -p johnny    # lo dice Johnny
 .\target\release\mikoshi decir "Hola" -r fuerte    # con otro preset robótico
 .\target\release\mikoshi transcribir clip.wav      # pasa un WAV a texto (sin WAV, el micro en directo)
 .\target\release\mikoshi robot clip.wav            # pasa un WAV por el filtro robótico
@@ -66,14 +70,27 @@ cargo build --release
 
 ### Conversación
 
-Di "Mikoshi" y habla. De momento repite lo que oye: el cerebro llega en la Fase 3.
-Las frases, el silencio que cierra la conversación y las palabras de salida están en `config/mikoshi.toml`.
+Dilo todo de un tirón: "Mikoshi, ¿qué tiempo hará en un rato?". Suena un bip y te contesta; no se pierde nada mientras carga.
+Si dices solo "Mikoshi" y te callas 1 s, saluda y espera. De momento repite lo que oye: el cerebro llega en la Fase 3.
+El silencio que cierra la conversación, la espera del saludo y las palabras de salida están en `config/mikoshi.toml`.
 
 - `mikoshi escuchar -d` muestra tiempos y latencias.
 - `mikoshi escuchar --simular clip.wav` usa un WAV en vez del micro.
 - `$env:MIKOSHI_MUDO = 1` hace que ningún comando abra la salida de audio.
 
-Son dos procesos: el residente (micro y wake word, unos 15 MB) y el de conversación (Whisper, Piper y VAD), que se abre al oír "Mikoshi" y termina tras 15 minutos sin uso para devolver toda la memoria.
+Son dos procesos: el residente (micro y wake word, unos 15 MB) y el de conversación (Whisper, Piper y VAD), que se abre al oír un wake word y termina tras 15 minutos sin uso para devolver toda la memoria.
+
+### Personajes
+
+Están en `config/personajes.toml`: nombre, wake words, umbral, voz (Piper + preset robótico), saludos, despedidas y personalidad (para la Fase 3).
+
+- **Mikoshi** ("Mikoshi"): frío y preciso.
+- **Johnny** ("Johnny", "Silverhand", "Johnny Silverhand"): rockero, sarcástico y anticorporaciones.
+
+El que oye su nombre abre la conversación. Cada wake word tiene su modelo y se entrena por separado; mientras falte el tuyo se usa el temporal, si existe.
+Los umbrales están ajustados con voz sintética: al grabar los tuyos, revísalos.
+
+`rvc = "archivo.pth"` reserva una voz RVC privada en `modelos/privado/`, carpeta que git ignora. Todavía no hay motor que la use.
 
 ### Micro automático
 
@@ -81,7 +98,7 @@ Sin `-m`, Mikoshi elige el micro por orden de preferencia: **HyperX SoloCast > G
 Si el micro se desconecta, cambia solo al siguiente. Cada 30 s mira si ha vuelto uno mejor y se pasa a él.
 Puedes poner tu propio orden: `-m "solocast,wireless,usb"`.
 
-Si salta solo sin decir "Mikoshi", sube el umbral (`-u 0.6`). Si no te oye, bájalo (`-u 0.4`) o graba más muestras.
+Si salta solo sin decir "Mikoshi", sube el `umbral` de ese personaje. Si no te oye, bájalo o graba más muestras.
 
 ### Salida de audio
 
@@ -90,7 +107,7 @@ Habla con Piper (`es_ES-davefx-medium`), en local. Si falta el modelo, usa la vo
 
 ### Voz robótica
 
-Presets `mikoshi` (por defecto), `suave`, `media` y `fuerte` en `config/robot.toml`: puedes ajustarlos o crear otros sin recompilar. `-r no` deja la voz sin filtro.
+Presets `mikoshi`, `johnny` (grave y rasgado, sin vocoder), `suave`, `media` y `fuerte` en `config/robot.toml`: puedes ajustarlos o crear otros sin recompilar. `-r no` deja la voz sin filtro.
 `mikoshi robot clip.wav -p fuerte -g salida.wav` guarda el resultado en vez de reproducirlo.
 
 Si lee mal una palabra, añádela a `[pronunciacion]` en `config/mikoshi.toml`.
@@ -102,7 +119,7 @@ crates/
   mikoshi-audio/   micro (cpal), grabación, wake word (rustpotter)
   mikoshi-voz/     oído (Silero VAD, Whisper), voz (Piper), filtro robótico y reproducción
   mikoshi-core/    binario `mikoshi`: proceso residente y proceso de conversación
-config/           ajustes (mikoshi.toml) y presets de voz (robot.toml)
+config/           ajustes (mikoshi.toml), personajes (personajes.toml) y presets de voz (robot.toml)
 services/         servicios Python (fases siguientes)
 docs/PLAN.md      plan completo
 ```

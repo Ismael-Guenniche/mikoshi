@@ -8,6 +8,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 pub enum Event {
@@ -33,8 +34,8 @@ enum SttJob {
 }
 
 enum TtsJob {
-    Wake,
-    Say { id: u64, text: String },
+    Wake(usize),
+    Say { id: u64, who: usize, text: String },
 }
 
 pub struct Souls {
@@ -43,30 +44,45 @@ pub struct Souls {
     /// Respuesta vigente: las anteriores se abandonan a mitad.
     current: Arc<AtomicU64>,
     pub events: Receiver<Event>,
+    threads: Vec<JoinHandle<()>>,
 }
 
 impl Souls {
-    pub fn new(voice: Voice) -> Self {
+    /// `whisper_prompt`: pista con los nombres que va a oír.
+    pub fn new(voice: Voice, whisper_prompt: String) -> Self {
         let (events_tx, events) = channel();
         let (stt, stt_jobs) = channel();
         let (tts, tts_jobs) = channel();
         let current = Arc::new(AtomicU64::new(0));
         let tx = events_tx.clone();
-        std::thread::spawn(move || run_stt(stt_jobs, tx));
         let id = current.clone();
-        std::thread::spawn(move || run_tts(voice, tts_jobs, events_tx, id));
+        let threads = vec![
+            std::thread::spawn(move || run_stt(whisper_prompt, stt_jobs, tx)),
+            std::thread::spawn(move || run_tts(voice, tts_jobs, events_tx, id)),
+        ];
         Self {
             stt,
             tts,
             current,
             events,
+            threads,
         }
     }
 
-    /// Despierta a las dos por adelantado.
-    pub fn wake(&self) {
+    /// Espera a que las almas suelten lo que tengan entre manos. Si el proceso termina con un
+    /// modelo a medio cargar, ONNX Runtime falla.
+    pub fn rest(self) {
+        self.hush();
+        drop((self.stt, self.tts));
+        for thread in self.threads {
+            let _ = thread.join();
+        }
+    }
+
+    /// Despierta por adelantado a Whisper y a la voz del personaje.
+    pub fn wake(&self, who: usize) {
         let _ = self.stt.send(SttJob::Wake);
-        let _ = self.tts.send(TtsJob::Wake);
+        let _ = self.tts.send(TtsJob::Wake(who));
     }
 
     pub fn transcribe(&self, speech: Vec<f32>) {
@@ -74,10 +90,11 @@ impl Souls {
     }
 
     /// Empieza una respuesta nueva y abandona la anterior.
-    pub fn say(&self, text: &str) -> u64 {
+    pub fn say(&self, who: usize, text: &str) -> u64 {
         let id = self.hush();
         let _ = self.tts.send(TtsJob::Say {
             id,
+            who,
             text: text.to_string(),
         });
         id
@@ -97,12 +114,12 @@ fn failed(error: anyhow::Error) -> Event {
     Event::Failed(format!("{error:#}"))
 }
 
-fn run_stt(jobs: Receiver<SttJob>, events: Sender<Event>) {
+fn run_stt(prompt: String, jobs: Receiver<SttJob>, events: Sender<Event>) {
     let mut whisper: Option<Whisper> = None;
     for job in jobs {
         if whisper.is_none() {
             let start = Instant::now();
-            let _ = events.send(match Whisper::load(Path::new(WHISPER_MODEL)) {
+            let _ = events.send(match Whisper::load(Path::new(WHISPER_MODEL), prompt.clone()) {
                 Ok(mut w) => {
                     // La primera inferencia prepara CUDA y es lenta: que no le toque a una frase.
                     let _ = w.transcribe(&[0.0; HEARING_RATE as usize]);
@@ -139,7 +156,7 @@ fn run_tts(
 ) {
     for job in jobs {
         match job {
-            TtsJob::Wake => match voice.wake() {
+            TtsJob::Wake(who) => match voice.wake(who) {
                 Ok(Some(took)) => {
                     let _ = events.send(Event::Awake("Piper", took));
                 }
@@ -148,13 +165,13 @@ fn run_tts(
                     let _ = events.send(failed(e));
                 }
             },
-            TtsJob::Say { id, text } => {
+            TtsJob::Say { id, who, text } => {
                 let mut filter = None;
                 for phrase in split_phrases(&text) {
                     if current.load(Ordering::SeqCst) != id {
                         break;
                     }
-                    let _ = events.send(match voice.speak(&phrase, &mut filter) {
+                    let _ = events.send(match voice.speak(who, &phrase, &mut filter) {
                         Ok(audio) => Event::Phrase { id, audio },
                         Err(e) => failed(e),
                     });

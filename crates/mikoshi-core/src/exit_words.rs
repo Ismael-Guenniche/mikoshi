@@ -1,12 +1,12 @@
-/// El nombre tal como queda en `sound`.
-const NAME: &str = "mikosi";
-/// Whisper escribe el nombre de mil maneras: "Micosi", "Nicosia"...
+/// Whisper escribe los nombres de mil maneras: "Micosi", "Nicosia"...
 const NAME_TYPOS: usize = 2;
+/// Los nombres más cortos tienen que sonar igual: "Toni" no es "Yoni".
+const LONG_NAME: usize = 6;
 
 /// La frase entera son órdenes de salida, una o varias seguidas ("eso es todo, gracias").
 /// "Para" cierra; "¿para qué sirve?" no.
-pub fn matches(heard: &str, exit_words: &[String]) -> bool {
-    let heard = without_name(heard);
+pub fn matches(heard: &str, exit_words: &[String], names: &[String]) -> bool {
+    let heard = without_name(heard, names);
     let exits: Vec<Vec<String>> = exit_words.iter().map(|w| words(w)).filter(|w| !w.is_empty()).collect();
     !heard.is_empty() && only_exits(&heard, &exits)
 }
@@ -17,25 +17,31 @@ fn only_exits(heard: &[String], exits: &[Vec<String>]) -> bool {
 }
 
 /// No ha dicho nada, o solo el nombre.
-pub fn is_only_name(heard: &str) -> bool {
-    without_name(heard).is_empty()
+pub fn is_only_name(heard: &str, names: &[String]) -> bool {
+    without_name(heard, names).is_empty()
 }
 
-fn without_name(text: &str) -> Vec<String> {
+/// Quita el nombre del principio: "Silverhand, ¿qué hora es?" → "¿qué hora es?".
+pub fn strip_leading_name<'a>(text: &'a str, names: &[String]) -> &'a str {
+    let mut rest = text.trim_start();
+    while let Some((first, after)) = rest.split_once(char::is_whitespace) {
+        if !is_name(&words(first).concat(), names) {
+            break;
+        }
+        rest = after.trim_start();
+    }
+    rest
+}
+
+fn without_name(text: &str, names: &[String]) -> Vec<String> {
     let mut words = words(text);
     // El nombre solo cuenta al principio o al final, como al dirigirse a alguien.
-    // A veces llega partido en dos: "Nico si, para".
-    for n in [1, 2] {
-        if words.len() >= n && is_name(&words[words.len() - n..].concat()) {
-            words.truncate(words.len() - n);
-            break;
-        }
+    // A veces llega partido en dos: "Nico si, para". Y puede ser doble: "Johnny Silverhand".
+    while let Some(n) = (1..=2).find(|&n| words.len() >= n && is_name(&words[words.len() - n..].concat(), names)) {
+        words.truncate(words.len() - n);
     }
-    for n in [1, 2] {
-        if words.len() >= n && is_name(&words[..n].concat()) {
-            words.drain(..n);
-            break;
-        }
+    while let Some(n) = (1..=2).find(|&n| words.len() >= n && is_name(&words[..n].concat(), names)) {
+        words.drain(..n);
     }
     words
 }
@@ -57,10 +63,34 @@ fn words(text: &str) -> Vec<String> {
     plain.split_whitespace().map(String::from).collect()
 }
 
-fn is_name(word: &str) -> bool {
-    // Mismo sonido, misma letra: "micoshi" y "mikosi" son lo mismo.
-    let sound = word.replace('c', "k").replace('h', "");
-    sound.contains("ko") && distance(&sound, NAME) <= NAME_TYPOS
+fn is_name(word: &str, names: &[String]) -> bool {
+    let word = sound(word);
+    names.iter().map(|n| sound(n)).any(|name| {
+        let typos = if name.len() < LONG_NAME { 0 } else { NAME_TYPOS };
+        // "Mi casa" se parece demasiado a "Mikoshi": la sílaba "ko" tiene que estar.
+        (!name.contains("ko") || word.contains("ko")) && distance(&word, &name) <= typos
+    })
+}
+
+/// Mismo sonido, mismas letras: "micoshi" y "mikosi", o "Johnny" y "Yoni".
+fn sound(word: &str) -> String {
+    let mut out = String::new();
+    for c in word.chars() {
+        let c = match c {
+            'h' => continue,
+            'c' => 'k',
+            'j' => 'y',
+            c => c,
+        };
+        if !out.ends_with(c) {
+            out.push(c);
+        }
+    }
+    if out.ends_with('y') {
+        out.pop();
+        out.push('i');
+    }
+    out
 }
 
 /// Distancia de edición.
@@ -87,23 +117,45 @@ mod tests {
         ["para", "gracias", "eso es todo", "adiós"].map(String::from).to_vec()
     }
 
+    fn mikoshi() -> Vec<String> {
+        vec!["mikoshi".into()]
+    }
+
+    fn johnny() -> Vec<String> {
+        vec!["johnny".into(), "silverhand".into()]
+    }
+
+    #[test]
+    fn cada_personaje_atiende_por_su_nombre() {
+        for name in ["Johnny.", "Yoni", "Jonny Silverhand", "Silver Hand."] {
+            assert!(is_only_name(name, &johnny()), "{name}");
+        }
+        for other in ["Mikoshi", "Toni", "John", "Mano de plata"] {
+            assert!(!is_only_name(other, &johnny()), "{other}");
+        }
+        assert!(matches("Gracias, Johnny.", &list(), &johnny()));
+        assert!(!matches("Gracias, Johnny.", &list(), &mikoshi()));
+        assert_eq!(strip_leading_name("Silverhand, ¿qué hora es?", &johnny()), "¿qué hora es?");
+        assert_eq!(strip_leading_name("¿Qué hora es, Johnny?", &johnny()), "¿Qué hora es, Johnny?");
+    }
+
     #[test]
     fn sale_solo_si_es_toda_la_frase() {
         for yes in ["Para.", "¡Gracias, Mikoshi!", "Micosi, para", "Eso es todo.", "Adios", "Gracias, Nicosia.", "Eso es todo, gracias.", "Nico si para."] {
-            assert!(matches(yes, &list()), "{yes}");
+            assert!(matches(yes, &list(), &mikoshi()), "{yes}");
         }
         for no in ["¿Para qué sirve esto?", "Gracias por nada", "", "Mikoshi", "Para el servidor", "Mi cocina, gracias"] {
-            assert!(!matches(no, &list()), "{no}");
+            assert!(!matches(no, &list(), &mikoshi()), "{no}");
         }
     }
 
     #[test]
     fn reconoce_el_nombre_suelto() {
-        assert!(is_only_name("Mikoshi."));
-        assert!(is_only_name("¿Micoshi?"));
-        assert!(is_only_name("…"));
-        assert!(!is_only_name("Música"));
-        assert!(!is_only_name("Correo"));
-        assert!(!is_only_name("Abre el correo"));
+        assert!(is_only_name("Mikoshi.", &mikoshi()));
+        assert!(is_only_name("¿Micoshi?", &mikoshi()));
+        assert!(is_only_name("…", &mikoshi()));
+        assert!(!is_only_name("Música", &mikoshi()));
+        assert!(!is_only_name("Correo", &mikoshi()));
+        assert!(!is_only_name("Abre el correo", &mikoshi()));
     }
 }

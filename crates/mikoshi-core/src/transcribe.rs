@@ -1,3 +1,4 @@
+use crate::characters::{self, whisper_prompt};
 use crate::hearing::Hearing;
 use crate::{END_SILENCE_MS, VAD_MODEL, WHISPER_MODEL};
 use anyhow::{Context, Result};
@@ -15,7 +16,7 @@ const PARTIAL_EVERY: Duration = Duration::from_millis(700);
 
 fn load_whisper() -> Result<Whisper> {
     let start = Instant::now();
-    let whisper = Whisper::load(Path::new(WHISPER_MODEL))?;
+    let whisper = Whisper::load(Path::new(WHISPER_MODEL), whisper_prompt(&characters::load()?))?;
     println!("Whisper listo en {} ms", start.elapsed().as_millis());
     Ok(whisper)
 }

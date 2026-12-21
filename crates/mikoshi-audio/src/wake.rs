@@ -3,8 +3,8 @@ use rustpotter::{
     Rustpotter, RustpotterConfig, SampleFormat, ScoreMode, VADMode, WakewordRef,
     WakewordLoad, WakewordRefBuildFromFiles, WakewordSave,
 };
-use std::collections::HashMap;
-use std::path::Path;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 /// Margen que se deja a cada lado de la palabra al recortar las muestras.
@@ -15,11 +15,24 @@ const MIN_SCORES: usize = 5;
 /// a que baje del umbral, y con una frase detrás puede tardar segundos.
 const SETTLE_MS: usize = 200;
 
+/// Una palabra que despierta a alguien.
+#[derive(Clone)]
+pub struct WakeModel {
+    pub name: String,
+    pub path: PathBuf,
+    pub threshold: f32,
+    /// Las palabras de un mismo grupo se comparan entre sí y gana la que más se parece.
+    pub group: usize,
+}
+
 pub struct WakeEvent {
+    /// La palabra detectada (`WakeModel::name`).
     pub name: String,
     pub score: f32,
     /// Muestras oídas desde que acabó la palabra.
     pub since_end: usize,
+    /// Lo que ha durado la palabra, en muestras.
+    pub length: usize,
 }
 
 /// El mejor parecido hasta ahora de la palabra en curso. Posiciones en muestras.
@@ -27,29 +40,66 @@ struct Best {
     score: f32,
     found_at: usize,
     word_end: usize,
+    length: usize,
 }
 
+/// Atento a varias palabras a la vez.
 pub struct WakeDetector {
+    /// Uno por grupo: rustpotter espera lo que dure su palabra más larga, y así
+    /// "johnny silverhand" no retrasa a "mikoshi".
+    ears: Vec<Ear>,
+    cooldown: Duration,
+    last: Option<Instant>,
+}
+
+struct Ear {
     engine: Rustpotter,
     pending: Vec<f32>,
     frame: usize,
-    cooldown: Duration,
-    last: Option<Instant>,
     sample_rate: usize,
-    /// Duración de cada muestra de entrenamiento, en pasos de 10 ms.
-    lengths: HashMap<String, usize>,
+    /// Duración de cada muestra de entrenamiento de cada palabra, en pasos de 10 ms.
+    lengths: HashMap<String, HashMap<String, usize>>,
     longest: usize,
     heard: usize,
     best: Option<Best>,
 }
 
 impl WakeDetector {
-    pub fn new(model_path: &Path, sample_rate: u32, threshold: f32) -> Result<Self> {
+    pub fn new(models: &[WakeModel], sample_rate: u32) -> Result<Self> {
+        let mut groups: BTreeMap<usize, Vec<&WakeModel>> = BTreeMap::new();
+        for model in models {
+            groups.entry(model.group).or_default().push(model);
+        }
+        Ok(Self {
+            ears: groups.values().map(|g| Ear::new(g, sample_rate)).collect::<Result<_>>()?,
+            cooldown: Duration::from_millis(1500),
+            last: None,
+        })
+    }
+
+    pub fn feed(&mut self, samples: &[f32]) -> Option<WakeEvent> {
+        // Todos oyen todo, aunque uno ya haya acertado: si no, perderían el hilo.
+        let events: Vec<WakeEvent> = self.ears.iter_mut().filter_map(|e| e.feed(samples)).collect();
+        let event = events.into_iter().max_by(|a, b| a.score.total_cmp(&b.score))?;
+        if self.last.is_some_and(|t| t.elapsed() < self.cooldown) {
+            return None;
+        }
+        self.last = Some(Instant::now());
+        self.ears.iter_mut().for_each(Ear::reset);
+        Some(event)
+    }
+
+    pub fn level(&self) -> f32 {
+        self.ears.first().map_or(0.0, |e| e.engine.get_rms_level())
+    }
+}
+
+impl Ear {
+    fn new(models: &[&WakeModel], sample_rate: u32) -> Result<Self> {
         let mut config = RustpotterConfig::default();
         config.fmt.sample_rate = sample_rate as usize;
         config.fmt.channels = 1;
         config.fmt.sample_format = SampleFormat::F32;
-        config.detector.threshold = threshold;
         config.detector.avg_threshold = 0.0;
         config.detector.min_scores = MIN_SCORES;
         config.detector.score_mode = ScoreMode::Max;
@@ -57,25 +107,25 @@ impl WakeDetector {
         config.filters.gain_normalizer.enabled = true;
 
         let mut engine = Rustpotter::new(&config).map_err(|e| anyhow!(e))?;
-        let path = model_path
-            .to_str()
-            .ok_or_else(|| anyhow!("Ruta del modelo no válida"))?;
-        let wakeword = WakewordRef::load_from_file(path)
-            .map_err(|e| anyhow!("No se pudo cargar el modelo de wake word: {e}"))?;
-        let lengths: HashMap<String, usize> =
-            wakeword.samples_features.iter().map(|(name, frames)| (name.clone(), frames.len())).collect();
-        let longest = lengths.values().copied().max().unwrap_or(0);
-        engine
-            .add_wakeword_ref("mikoshi", wakeword)
-            .map_err(|e| anyhow!("No se pudo cargar el modelo de wake word: {e}"))?;
+        let mut lengths = HashMap::new();
+        for model in models {
+            let path = model.path.to_str().ok_or_else(|| anyhow!("Ruta del modelo no válida"))?;
+            let failed = |e: String| anyhow!("No se pudo cargar el modelo de \"{}\": {e}", model.name);
+            let mut wakeword = WakewordRef::load_from_file(path).map_err(failed)?;
+            wakeword.name = model.name.clone();
+            wakeword.threshold = Some(model.threshold);
+            let frames: HashMap<String, usize> =
+                wakeword.samples_features.iter().map(|(name, frames)| (name.clone(), frames.len())).collect();
+            lengths.insert(model.name.clone(), frames);
+            engine.add_wakeword_ref(&model.name, wakeword).map_err(failed)?;
+        }
+        let longest = lengths.values().flat_map(HashMap::values).copied().max().unwrap_or(0);
         let frame = engine.get_samples_per_frame();
 
         Ok(Self {
             engine,
             pending: Vec::with_capacity(frame * 4),
             frame,
-            cooldown: Duration::from_millis(1500),
-            last: None,
             sample_rate: sample_rate as usize,
             lengths,
             longest,
@@ -84,7 +134,12 @@ impl WakeDetector {
         })
     }
 
-    pub fn feed(&mut self, samples: &[f32]) -> Option<WakeEvent> {
+    fn reset(&mut self) {
+        self.engine.reset();
+        self.best = None;
+    }
+
+    fn feed(&mut self, samples: &[f32]) -> Option<WakeEvent> {
         self.pending.extend_from_slice(samples);
         let mut result = None;
         while self.pending.len() >= self.frame {
@@ -92,16 +147,13 @@ impl WakeDetector {
             self.heard += chunk.len();
             let done = self.engine.process_samples(chunk).map(|d| (d.name, d.score));
             if let Some((name, score)) = done.or_else(|| self.track()) {
-                let word_end = self.best.take().map_or(self.heard, |b| b.word_end);
-                let ready = self.last.map_or(true, |t| t.elapsed() >= self.cooldown);
-                if ready {
-                    self.last = Some(Instant::now());
-                    result = Some(WakeEvent {
-                        name,
-                        score,
-                        since_end: self.heard - word_end,
-                    });
-                }
+                let (word_end, length) = self.best.take().map_or((self.heard, 0), |b| (b.word_end, b.length));
+                result = Some(WakeEvent {
+                    name,
+                    score,
+                    since_end: self.heard - word_end,
+                    length,
+                });
             }
         }
         // Lo que aún no ha pasado por el detector también es posterior a la palabra.
@@ -123,7 +175,7 @@ impl WakeDetector {
                 .scores
                 .iter()
                 .max_by(|a, b| a.1.total_cmp(b.1))
-                .and_then(|(name, _)| self.lengths.get(name))
+                .and_then(|(sample, _)| self.lengths.get(&partial.name)?.get(sample))
                 .copied()
                 .unwrap_or(self.longest);
             let after = (self.longest - length) * self.sample_rate / 100;
@@ -131,6 +183,7 @@ impl WakeDetector {
                 score: partial.score,
                 found_at: self.heard,
                 word_end: self.heard.saturating_sub(after),
+                length: length * self.sample_rate / 100,
             });
             return None;
         }
@@ -141,10 +194,6 @@ impl WakeDetector {
         let found = (partial.name.clone(), partial.score);
         self.engine.reset();
         Some(found)
-    }
-
-    pub fn level(&self) -> f32 {
-        self.engine.get_rms_level()
     }
 }
 

@@ -6,17 +6,15 @@ use crate::link::{Message, CLOSED};
 use crate::source::{Heard, Source};
 use crate::{clock, recall::Recall};
 use anyhow::{Context, Result};
-use mikoshi_audio::WakeDetector;
+use mikoshi_audio::{WakeDetector, WakeModel};
 use std::io::Read;
-use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub struct Options {
-    pub wake_model: PathBuf,
-    pub threshold: f32,
+    pub wake_models: Vec<WakeModel>,
     pub output: Option<String>,
     pub debug: bool,
 }
@@ -79,15 +77,14 @@ pub struct Resident {
     options: Options,
     source: Source,
     detector: WakeDetector,
-    /// Lo último que ha oído el micro, para no perder lo que sigue a "Mikoshi".
+    /// Lo último que ha oído el micro, para no perder lo que sigue al wake word.
     recall: Recall,
     chamber: Option<Chamber>,
 }
 
 impl Resident {
     pub fn new(options: Options, source: Source) -> Result<Self> {
-        let detector = WakeDetector::new(&options.wake_model, source.sample_rate(), options.threshold)
-            .context("Falta el modelo de wake word. Ejecuta `mikoshi grabar` y `mikoshi entrenar`")?;
+        let detector = WakeDetector::new(&options.wake_models, source.sample_rate())?;
         Ok(Self {
             recall: Recall::new(source.sample_rate()),
             options,
@@ -98,10 +95,12 @@ impl Resident {
     }
 
     pub fn run(mut self) -> Result<()> {
+        let words: Vec<String> = self.options.wake_models.iter().map(|m| format!("\"{}\"", m.name)).collect();
         println!(
-            "Mikoshi activo. Escucho en \"{}\" ({} Hz). Di \"Mikoshi\".",
+            "Mikoshi activo. Escucho en \"{}\" ({} Hz). Di {}.",
             self.source.name(),
-            self.source.sample_rate()
+            self.source.sample_rate(),
+            words.join(", ")
         );
         if self.options.debug {
             println!("   [{}] empieza a oír", clock());
@@ -119,7 +118,7 @@ impl Resident {
                 }
                 Heard::Switched => {
                     let rate = self.source.sample_rate();
-                    self.detector = WakeDetector::new(&self.options.wake_model, rate, self.options.threshold)?;
+                    self.detector = WakeDetector::new(&self.options.wake_models, rate)?;
                     self.recall = Recall::new(rate);
                     self.tell(Message::Rate(rate));
                 }
@@ -142,22 +141,24 @@ impl Resident {
             return Ok(());
         };
         println!("🔴 {} (score {:.2})", event.name.to_uppercase(), event.score);
-        let after_word = self.recall.take_last(event.since_end);
+        let mut word = self.recall.take_last(event.since_end + event.length);
+        let after_word = word.split_off(word.len().saturating_sub(event.since_end));
         if self.options.debug {
             let ms = after_word.len() as u64 * 1000 / self.source.sample_rate() as u64;
             println!("   [{}] detectado {ms} ms después de la palabra", clock());
         }
         // Puede haberse dormido justo ahora: en ese caso se abre otra.
-        if self.chamber.is_some() && !self.tell(Message::Wake) {
+        if self.chamber.is_some() && !self.tell(Message::Wake(event.name.clone())) {
             self.chamber = None;
         }
         if self.chamber.is_none() {
             self.chamber = Some(Chamber::open(&self.options, self.source.sample_rate())?);
-            self.tell(Message::Wake);
+            self.tell(Message::Wake(event.name));
         }
         if let Some(chamber) = &self.chamber {
             chamber.talking.store(true, Ordering::SeqCst);
         }
+        self.tell(Message::Word(word));
         self.tell(Message::Samples(after_word));
         Ok(())
     }

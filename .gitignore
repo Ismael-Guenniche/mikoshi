@@ -1,6 +1,9 @@
 /target
 /muestras
 /modelos
+# Voces privadas: no se suben nunca, ni aunque cambie la línea de arriba
+/modelos/privado/
+*.pth
 *.wav
 .env
 __pycache__/

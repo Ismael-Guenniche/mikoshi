@@ -1,3 +1,4 @@
+mod characters;
 mod config;
 mod exit_words;
 mod hearing;
@@ -7,39 +8,31 @@ mod resident;
 mod souls;
 mod source;
 mod talk;
+mod train;
 mod transcribe;
 mod trim;
 mod voice;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use clap::{Parser, Subcommand};
 use config::{pick, Config};
-use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
-use mikoshi_audio::{
-    build_wakeword, list_input_devices, parse_priority, record_samples, WakeDetector, DEFAULT_PRIORITY,
-};
+use mikoshi_audio::{list_input_devices, parse_priority, WakeDetector, DEFAULT_PRIORITY};
 use mikoshi_voz::{
-    robotize, split_phrases, Audio, PiperTts, Player, RobotConfig, Tts, DEFAULT_OUTPUT_PRIORITY,
+    robotize, split_phrases, Audio, Player, RobotConfig, DEFAULT_OUTPUT_PRIORITY,
 };
 use resident::{Options, Resident};
 use source::Source;
 use talk::Assistant;
 use voice::Voice;
 
-const SAMPLES_DIR: &str = "muestras";
-const MODEL_PATH: &str = "modelos/mikoshi.rpw";
-/// Modelo provisional hecho con voz sintética. El de verdad manda siempre.
-const TEMP_MODEL_PATH: &str = "modelos/mikoshi-temp.rpw";
-const TEMP_SAMPLES_DIR: &str = "muestras-temp";
 /// Frases fijas ya sintetizadas.
 const CACHE_DIR: &str = "cache";
 const WHISPER_MODEL: &str = "modelos/whisper/ggml-large-v3-turbo-q5_0.bin";
 const VAD_MODEL: &str = "modelos/silero/silero_vad.onnx";
 /// Silencio que da una frase por terminada.
 const END_SILENCE_MS: usize = 600;
-const PIPER_MODEL: &str = "modelos/piper/es_ES-davefx-medium.onnx";
 const CONFIG: &str = "config/mikoshi.toml";
 const ROBOT_CONFIG: &str = "config/robot.toml";
 
@@ -60,24 +53,35 @@ enum Cmd {
         segundos: f32,
         #[arg(short, long)]
         micro: Option<String>,
+        /// Wake word que se graba, de config/personajes.toml. Sin esto, "mikoshi"
+        #[arg(short, long)]
+        palabra: Option<String>,
     },
-    /// Crea el modelo de wake word con las grabaciones
+    /// Crea el modelo de un wake word con sus grabaciones
     Entrenar {
-        /// Con voz sintética, en modelos/mikoshi-temp.rpw. No toca tu modelo
+        /// Wake word que se entrena. Sin esto, "mikoshi"; con --temporal, todos
+        #[arg(short, long)]
+        palabra: Option<String>,
+        /// Con voz sintética, en modelos/<palabra>-temp.rpw. No toca tu modelo
         #[arg(long)]
         temporal: bool,
     },
+    /// Lista los personajes y lo que le falta a cada uno
+    Personajes,
+    /// Pasa un WAV por el detector de wake words
     Probar {
         wav: PathBuf,
-        #[arg(short, long, default_value_t = 0.5)]
-        umbral: f32,
-        /// Modelo de wake word que se usa
+        /// En vez del umbral de cada personaje
+        #[arg(short, long)]
+        umbral: Option<f32>,
+        /// Usa los modelos de voz sintética aunque tengas los tuyos
         #[arg(long)]
-        modelo: Option<PathBuf>,
+        temporal: bool,
     },
     Escuchar {
-        #[arg(short, long, default_value_t = 0.5)]
-        umbral: f32,
+        /// En vez del umbral de cada personaje
+        #[arg(short, long)]
+        umbral: Option<f32>,
         #[arg(short, long)]
         micro: Option<String>,
         #[arg(short, long)]
@@ -85,9 +89,9 @@ enum Cmd {
         /// Usa este WAV en vez del micro, a tiempo real (para pruebas)
         #[arg(long)]
         simular: Option<PathBuf>,
-        /// Modelo de wake word; sin esto, el tuyo o, si falta, el temporal
+        /// Usa los modelos de voz sintética aunque tengas los tuyos
         #[arg(long)]
-        modelo: Option<PathBuf>,
+        temporal: bool,
         /// Orden de preferencia de la salida de audio, separado por comas
         #[arg(short, long)]
         salida: Option<String>,
@@ -103,10 +107,13 @@ enum Cmd {
     /// Dice un texto en voz alta; sin texto, una frase de activación al azar
     Decir {
         texto: Option<String>,
+        /// Quién habla, de config/personajes.toml. Sin esto, el primero
+        #[arg(short, long)]
+        personaje: Option<String>,
         /// Orden de preferencia de la salida de audio, separado por comas
         #[arg(short, long)]
         salida: Option<String>,
-        /// Preset de config/robot.toml; sin esto, el de por defecto. "no" para la voz sin filtro
+        /// Preset de config/robot.toml; sin esto, el del personaje. "no" para la voz sin filtro
         #[arg(short, long)]
         robot: Option<String>,
         /// Guarda la voz en este WAV en vez de reproducirla
@@ -137,26 +144,29 @@ enum Cmd {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.cmd.unwrap_or(Cmd::Escuchar {
-        umbral: 0.5,
+        umbral: None,
         micro: None,
         debug: false,
         simular: None,
-        modelo: None,
+        temporal: false,
         salida: None,
     }) {
         Cmd::Micros => micros(),
-        Cmd::Grabar { n, segundos, micro } => grabar(n, segundos, micro.as_deref()),
-        Cmd::Entrenar { temporal } => entrenar(temporal),
-        Cmd::Probar { wav, umbral, modelo } => probar(&wav, umbral, modelo.as_deref()),
-        Cmd::Escuchar { umbral, micro, debug, simular, modelo, salida } => {
-            escuchar(umbral, micro.as_deref(), debug, simular.as_deref(), modelo, salida.as_deref())
+        Cmd::Grabar { n, segundos, micro, palabra } => {
+            train::record(n, segundos, micro.as_deref(), palabra.as_deref())
+        }
+        Cmd::Entrenar { palabra, temporal } => train::train(palabra.as_deref(), temporal),
+        Cmd::Personajes => train::show_characters(),
+        Cmd::Probar { wav, umbral, temporal } => probar(&wav, umbral, temporal),
+        Cmd::Escuchar { umbral, micro, debug, simular, temporal, salida } => {
+            escuchar(umbral, micro.as_deref(), debug, simular.as_deref(), temporal, salida.as_deref())
         }
         Cmd::Conversar { salida, debug } => {
             let config = Config::load(Path::new(CONFIG))?;
-            Assistant::new(config, prioridad_salida(salida.as_deref()), debug)?.run()
+            Assistant::new(config, characters::load()?, prioridad_salida(salida.as_deref()), debug)?.run()
         }
-        Cmd::Decir { texto, salida, robot, guardar } => {
-            decir(texto.as_deref(), salida.as_deref(), robot.as_deref(), guardar.as_deref())
+        Cmd::Decir { texto, personaje, salida, robot, guardar } => {
+            decir(personaje.as_deref(), texto.as_deref(), salida.as_deref(), robot.as_deref(), guardar.as_deref())
         }
         Cmd::Transcribir { wav: Some(wav), .. } => transcribe::from_file(&wav),
         Cmd::Transcribir { wav: None, micro } => transcribe::from_mic(micro.as_deref()),
@@ -184,17 +194,20 @@ fn micros() -> Result<()> {
 }
 
 fn decir(
+    personaje: Option<&str>,
     texto: Option<&str>,
     salida: Option<&str>,
     robot: Option<&str>,
     guardar: Option<&Path>,
 ) -> Result<()> {
     let config = Config::load(Path::new(CONFIG))?;
-    let frases = split_phrases(texto.unwrap_or_else(|| pick(&config.phrases.wake, None)));
+    let characters = characters::load()?;
+    let who = characters::find(&characters, personaje)?;
+    let frases = split_phrases(texto.unwrap_or_else(|| pick(&characters[who].greetings, None)));
     anyhow::ensure!(!frases.is_empty(), "Texto vacío. Nada que decir");
     let start = Instant::now();
-    let mut voice = Voice::new(&config, robot)?;
-    println!("Voz: {} (lista en {} ms)", voice.engine_name()?, start.elapsed().as_millis());
+    let mut voice = Voice::new(&config, &characters, robot)?;
+    println!("Voz: {} (lista en {} ms)", voice.engine_name(who)?, start.elapsed().as_millis());
     let player = match guardar {
         Some(_) => None,
         None => Some(abrir_salida(salida)?),
@@ -205,7 +218,7 @@ fn decir(
     let mut filter = None;
     let mut saved: Option<Audio> = None;
     for (i, frase) in frases.iter().enumerate() {
-        let audio = voice.speak(frase, &mut filter)?;
+        let audio = voice.speak(who, frase, &mut filter)?;
         if i == 0 {
             println!("Primera frase en {} ms", start.elapsed().as_millis());
         }
@@ -260,80 +273,7 @@ fn reproducir(audio: &Audio, salida: Option<&str>) -> Result<()> {
     player.wait()
 }
 
-fn grabar(n: usize, segundos: f32, micro: Option<&str>) -> Result<()> {
-    println!("{n} grabaciones de \"Mikoshi\", {segundos} s cada una.");
-    println!("Varía el tono y la distancia. Deja silencio antes y después.\n");
-    let paths = record_samples(micro, &PathBuf::from(SAMPLES_DIR), "mikoshi", n, segundos, |i| {
-        print!("[{i}/{n}] ENTER y di \"Mikoshi\"... ");
-        io::stdout().flush().ok();
-        let mut s = String::new();
-        io::stdin().read_line(&mut s).ok();
-        println!("  🔴 grabando");
-    })?;
-    println!("\nListo: {} grabaciones en ./{SAMPLES_DIR}", paths.len());
-    println!("Siguiente: mikoshi entrenar");
-    Ok(())
-}
-
-fn entrenar(temporal: bool) -> Result<()> {
-    let (dir, out) = if temporal {
-        generar_muestras()?;
-        (TEMP_SAMPLES_DIR, TEMP_MODEL_PATH)
-    } else {
-        (SAMPLES_DIR, MODEL_PATH)
-    };
-    let trimmed = Path::new(dir).join("recortadas");
-    let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
-        .context("Faltan las muestras. Ejecuta antes `mikoshi grabar`")?
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("wav")))
-        .collect();
-    paths.sort();
-    std::fs::create_dir_all(&trimmed)?;
-    let mut samples = Vec::new();
-    for path in paths {
-        let Some(audio) = trim::trim_to_voice(&Audio::load_wav(&path)?)? else {
-            println!("⚠️  {}: no se oye voz. La salto.", path.display());
-            continue;
-        };
-        let out = trimmed.join(path.file_name().context("Muestra sin nombre")?);
-        audio.save_wav(&out)?;
-        println!("  {}: {:.2} s", path.display(), audio.samples.len() as f32 / audio.sample_rate as f32);
-        samples.push(out.to_string_lossy().into_owned());
-    }
-    println!("Entrenando con {} muestras...", samples.len());
-    let path = PathBuf::from(out);
-    std::fs::create_dir_all(path.parent().unwrap())?;
-    build_wakeword(&samples, &path)?;
-    println!("Modelo guardado en {out}. Siguiente: mikoshi escuchar");
-    Ok(())
-}
-
-/// "Mikoshi" dicho por Piper a varias velocidades y con varios filtros.
-fn generar_muestras() -> Result<()> {
-    std::fs::create_dir_all(TEMP_SAMPLES_DIR)?;
-    let config = Config::load(Path::new(CONFIG))?;
-    let presets = RobotConfig::load(Path::new(ROBOT_CONFIG))?;
-    for speed in [0.85, 1.0, 1.15] {
-        let mut tts = PiperTts::load(Path::new(PIPER_MODEL))?
-            .with_pronunciation(&config.pronunciation)
-            .with_speed(speed);
-        for preset in [None, Some("suave"), Some("media")] {
-            for (name, text) in [("", "Mikoshi."), ("coma_", "Mikoshi,")] {
-                let mut audio = tts.synthesize(text)?;
-                if let Some(preset) = preset {
-                    audio = robotize(&audio, presets.preset(Some(preset))?);
-                }
-                let name = format!("{name}{}_{:03}.wav", preset.unwrap_or("normal"), (speed * 100.0) as u32);
-                audio.save_wav(&Path::new(TEMP_SAMPLES_DIR).join(name))?;
-            }
-        }
-    }
-    Ok(())
-}
-
-fn probar(wav: &Path, umbral: f32, modelo: Option<&Path>) -> Result<()> {
+fn probar(wav: &Path, umbral: Option<f32>, temporal: bool) -> Result<()> {
     let mut reader = hound::WavReader::open(wav)?;
     let spec = reader.spec();
     let channels = spec.channels as usize;
@@ -348,7 +288,7 @@ fn probar(wav: &Path, umbral: f32, modelo: Option<&Path>) -> Result<()> {
         .chunks(channels)
         .map(|f| f.iter().sum::<f32>() / channels as f32)
         .collect();
-    let mut detector = WakeDetector::new(modelo.unwrap_or(Path::new(MODEL_PATH)), spec.sample_rate, umbral)?;
+    let mut detector = WakeDetector::new(&train::wake_models(&characters::load()?, temporal, umbral)?, spec.sample_rate)?;
     let step = (spec.sample_rate / 100) as usize;
     let mut hits = 0;
     for (i, chunk) in mono.chunks(step).enumerate() {
@@ -363,21 +303,16 @@ fn probar(wav: &Path, umbral: f32, modelo: Option<&Path>) -> Result<()> {
 }
 
 fn escuchar(
-    umbral: f32,
+    umbral: Option<f32>,
     micro: Option<&str>,
     debug: bool,
     simular: Option<&Path>,
-    modelo: Option<PathBuf>,
+    temporal: bool,
     salida: Option<&str>,
 ) -> Result<()> {
-    let wake_model = modelo.unwrap_or_else(|| {
-        let propio = PathBuf::from(MODEL_PATH);
-        if propio.exists() || !Path::new(TEMP_MODEL_PATH).exists() {
-            return propio;
-        }
-        println!("⚠️  Wake word temporal, hecho con voz sintética. Graba la tuya: `mikoshi grabar`.");
-        PathBuf::from(TEMP_MODEL_PATH)
-    });
+    // Avisa ya de una configuración mal escrita, no al primer wake word.
+    let characters = characters::load()?;
+    Voice::new(&Config::load(Path::new(CONFIG))?, &characters, None)?;
     let source = match simular {
         Some(wav) => Source::wav(Audio::load_wav(wav)?),
         None => Source::mic(parse_priority(micro))?,
@@ -387,14 +322,10 @@ fn escuchar(
         std::process::exit(0);
     })?;
     let options = Options {
-        wake_model,
-        threshold: umbral,
+        wake_models: train::wake_models(&characters, temporal, umbral)?,
         output: salida.map(String::from),
         debug,
     };
-    // Avisa ya de una configuración mal escrita, no al primer "Mikoshi".
-    Config::load(Path::new(CONFIG))?;
-    RobotConfig::load(Path::new(ROBOT_CONFIG))?;
     Resident::new(options, source)?.run()
 }
 

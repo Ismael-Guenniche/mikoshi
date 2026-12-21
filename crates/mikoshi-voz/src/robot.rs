@@ -20,6 +20,8 @@ pub struct RobotPreset {
     pub vocoder_hz: f32,
     #[serde(rename = "vocoder_mezcla", default)]
     pub vocoder_mix: f32,
+    #[serde(rename = "raspado", default)]
+    pub rasp: f32,
     #[serde(rename = "anillo_hz")]
     pub ring_hz: f32,
     #[serde(rename = "anillo_mezcla")]
@@ -48,6 +50,7 @@ impl RobotPreset {
             ("tono", self.semitones, -12.0, 12.0),
             ("vocoder_hz", self.vocoder_hz, 40.0, 400.0),
             ("vocoder_mezcla", self.vocoder_mix, 0.0, 1.0),
+            ("raspado", self.rasp, 0.0, 1.0),
             ("anillo_hz", self.ring_hz, 0.0, 2000.0),
             ("anillo_mezcla", self.ring_mix, 0.0, 1.0),
             ("comb_ms", self.comb_ms, 0.1, 100.0),
@@ -113,6 +116,7 @@ pub struct RobotFilter {
     pitch: DelayLine,
     pitch_phase: f32,
     vocoder: Vocoder,
+    rasp: Rasp,
     comb: DelayLine,
     ring_phase: f32,
     flanger_phase: f32,
@@ -128,6 +132,7 @@ impl RobotFilter {
             pitch: DelayLine::new(PITCH_WINDOW_S * rate),
             pitch_phase: 0.0,
             vocoder: Vocoder::new(preset.vocoder_hz, rate),
+            rasp: Rasp::new(rate),
             comb: DelayLine::new(comb_max * rate),
             ring_phase: 0.0,
             flanger_phase: 0.0,
@@ -143,6 +148,9 @@ impl RobotFilter {
         let p = &self.preset;
         if p.vocoder_mix > 0.0 {
             x = mix(x, self.vocoder.step(x), p.vocoder_mix);
+        }
+        if p.rasp > 0.0 {
+            x = self.rasp.step(x, p.rasp);
         }
 
         let ring = x * (TAU * self.ring_phase).sin();
@@ -194,6 +202,44 @@ fn mix(dry: f32, wet: f32, amount: f32) -> f32 {
     dry + (wet - dry) * amount
 }
 
+/// Velocidad máxima del temblor del raspado.
+const RASP_HZ: f32 = 70.0;
+
+/// Voz rota: la fuerza tiembla de forma irregular, como unas cuerdas vocales castigadas,
+/// y la distorsión añade armónicos.
+struct Rasp {
+    seed: u32,
+    /// Ruido filtrado hasta quedarse en temblor lento.
+    tremor: [f32; 2],
+    smoothing: f32,
+}
+
+impl Rasp {
+    fn new(sample_rate: f32) -> Self {
+        Self {
+            seed: 0x9E37_79B9,
+            tremor: [0.0; 2],
+            smoothing: 1.0 - (-TAU * RASP_HZ / sample_rate).exp(),
+        }
+    }
+
+    fn step(&mut self, x: f32, amount: f32) -> f32 {
+        self.seed ^= self.seed << 13;
+        self.seed ^= self.seed >> 17;
+        self.seed ^= self.seed << 5;
+        let noise = self.seed as f32 / u32::MAX as f32 * 2.0 - 1.0;
+        self.tremor[0] += self.smoothing * (noise - self.tremor[0]);
+        self.tremor[1] += self.smoothing * (self.tremor[0] - self.tremor[1]);
+        // El filtrado deja el ruido en casi nada: se devuelve a una amplitud de ~±1.
+        let tremor = (self.tremor[1] * 2.5 / self.smoothing.sqrt()).clamp(-1.0, 1.0);
+        let shaken = x * (1.0 + 0.8 * amount * tremor);
+        let drive = 1.0 + 7.0 * amount;
+        // Asimétrica: da armónicos pares, que suenan más a garganta que a máquina.
+        let bias = 0.25 * amount;
+        mix(shaken, ((shaken * drive + bias).tanh() - bias.tanh()) * 0.45, amount)
+    }
+}
+
 struct DelayLine {
     buf: Vec<f32>,
     next: usize,
@@ -233,6 +279,7 @@ mod tests {
             semitones: 0.0,
             vocoder_hz: 90.0,
             vocoder_mix: 0.0,
+            rasp: 0.0,
             ring_hz: 0.0,
             ring_mix: 0.0,
             comb_ms: 5.0,
@@ -264,7 +311,7 @@ mod tests {
     #[test]
     fn los_presets_de_fabrica_son_validos_y_no_saturan() {
         let config = RobotConfig::parse(BUILTIN).unwrap();
-        for name in ["suave", "media", "fuerte", "mikoshi"] {
+        for name in ["suave", "media", "fuerte", "mikoshi", "johnny"] {
             let preset = config.preset(Some(name)).unwrap();
             let out = RobotFilter::new(preset, RATE).process(&tone(200.0));
             assert_eq!(out.len(), RATE as usize);
@@ -294,6 +341,14 @@ mod tests {
         let out = RobotFilter::new(&preset, RATE).process(&tone(400.0));
         assert!(energy(&out, 350.0) > 10.0 * energy(&out, 400.0));
         assert!(energy(&out, 450.0) > 10.0 * energy(&out, 400.0));
+    }
+
+    #[test]
+    fn el_raspado_ensucia_sin_cambiar_la_nota() {
+        let preset = RobotPreset { rasp: 0.6, ..neutral() };
+        let out = RobotFilter::new(&preset, RATE).process(&tone(200.0));
+        assert!(energy(&out, 200.0) > 3.0 * energy(&out, 400.0));
+        assert!(energy(&out, 400.0) > 20.0 * energy(&tone(200.0), 400.0));
     }
 
     #[test]

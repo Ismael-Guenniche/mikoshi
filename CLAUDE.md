@@ -4,7 +4,9 @@ Proyecto personal de Ismael (1º DAW). Asistente de voz 24/7 para Windows. Antes
 
 ## Identidad
 - Mikoshi es la cámara de IAs: cada modelo (Whisper, Piper, LLM local, Gemini, Claude Code) es un "alma" que despierta cuando la necesita.
-- Personalidad fría y precisa, frases cortas. Se aplica a los textos de consola y a lo que diga en voz alta. Nada de "¿qué necesitas?" ni entusiasmo falso. Sus frases están en `config/mikoshi.toml`.
+- Personalidad fría y precisa, frases cortas. Se aplica a los textos de consola y a lo que diga en voz alta. Nada de "¿qué necesitas?" ni entusiasmo falso. Sus frases están en `config/personajes.toml`.
+- Hay más personajes (Johnny), cada uno con sus wake words, voz, frases y personalidad en `config/personajes.toml`. La frialdad es de Mikoshi: a los demás se les aplica la suya. Nada de diálogos copiados del juego.
+- Las voces privadas van en `modelos/privado/` y no se suben nunca.
 
 ## Reglas
 - Responde y comenta en español.

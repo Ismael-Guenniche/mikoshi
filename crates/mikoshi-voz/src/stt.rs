@@ -4,9 +4,6 @@ use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextPar
 
 /// Por debajo de un segundo Whisper no devuelve nada, así que se rellena con silencio.
 const MIN_SAMPLES: usize = 17_600;
-/// Pista de contexto: así escribe bien los nombres propios. Sin palabras de salida:
-/// con ruido, Whisper repite lo que hay aquí.
-const PROMPT: &str = "Mikoshi, abre Claude. ¿Qué hora es, Mikoshi?";
 const NO_SPEECH: f32 = 0.8;
 
 /// Whisper: de voz a texto en español.
@@ -14,17 +11,19 @@ pub struct Whisper {
     // Antes que el contexto, para que se libere primero.
     state: WhisperState,
     _context: WhisperContext,
+    prompt: String,
 }
 
 impl Whisper {
-    pub fn load(model: &Path) -> Result<Self> {
+    /// `prompt`: pista de contexto, para que escriba bien los nombres propios.
+    pub fn load(model: &Path, prompt: String) -> Result<Self> {
         whisper_rs::install_logging_hooks();
         let mut params = WhisperContextParameters::default();
         params.flash_attn(true);
         let context = WhisperContext::new_with_params(model, params)
             .map_err(|e| anyhow!("No se pudo cargar {}: {e}", model.display()))?;
         let state = context.create_state().context("Whisper no pudo reservar memoria")?;
-        Ok(Self { state, _context: context })
+        Ok(Self { state, _context: context, prompt })
     }
 
     /// Transcribe una frase a 16 kHz mono.
@@ -35,7 +34,7 @@ impl Whisper {
         }
         let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
         params.set_language(Some("es"));
-        params.set_initial_prompt(PROMPT);
+        params.set_initial_prompt(&self.prompt);
         params.set_no_context(true);
         params.set_no_timestamps(true);
         params.set_suppress_nst(true);
