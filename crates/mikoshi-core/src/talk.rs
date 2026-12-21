@@ -1,16 +1,18 @@
+use crate::call::NameCall;
 use crate::characters::{self, Character};
-use crate::config::{pick, Config};
+use crate::config::{pick, Config, Interruption};
 use crate::hearing::Hearing;
 use crate::link::{Message, CLOSED};
 use crate::souls::{Event, Souls};
 use crate::voice::Voice;
-use crate::{clock, exit_words, END_SILENCE_MS, VAD_MODEL};
+use crate::{clock, exit_words, train, END_SILENCE_MS, VAD_MODEL};
 use anyhow::Result;
-use mikoshi_voz::{resample, Audio, Player, SpeechEvent, HEARING_RATE};
+use mikoshi_voz::{resample, Audio, Player, Room, SpeechEvent, HEARING_RATE};
+use std::collections::VecDeque;
 use std::io::{self, Write};
 use std::path::Path;
 use std::sync::mpsc::{channel, RecvTimeoutError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// Cada cuánto se atienden los avisos de las almas aunque no llegue audio.
 const TICK: Duration = Duration::from_millis(20);
@@ -44,8 +46,12 @@ struct Talk {
     unanswered: bool,
     /// Respuesta que aún se está sintetizando.
     synthesizing: Option<u64>,
-    /// Frases enviadas a Whisper sin contestar.
-    transcribing: usize,
+    /// Lo que está diciendo o acaba de decir.
+    said: String,
+    /// La frase en curso empezó mientras sonaba su voz: podría ser eco.
+    overlaps: bool,
+    /// Frases enviadas a Whisper sin contestar y, si pueden ser eco, lo que decía entonces.
+    transcribing: VecDeque<Option<String>>,
     /// Texto que espera a que la persona termine de hablar.
     heard: String,
     /// Despedida en marcha: al acabar de sonar, se cierra.
@@ -53,6 +59,10 @@ struct Talk {
     last_activity: Instant,
     /// Cuándo se calló la persona, para medir lo que tarda la respuesta.
     speech_end: Option<Instant>,
+    /// Oye su nombre mientras habla, si solo se le puede interrumpir así.
+    call: Option<NameCall>,
+    /// Eco simulado (para pruebas).
+    room: Option<Room>,
 }
 
 impl Talk {
@@ -67,6 +77,7 @@ pub struct Assistant {
     config: Config,
     characters: Vec<Character>,
     output: Vec<String>,
+    echo: Option<String>,
     debug: bool,
     sample_rate: u32,
     souls: Souls,
@@ -77,7 +88,14 @@ pub struct Assistant {
 }
 
 impl Assistant {
-    pub fn new(config: Config, characters: Vec<Character>, output: Vec<String>, debug: bool) -> Result<Self> {
+    /// `echo`: eco que se simula en el micro, sin abrir la salida de audio (para pruebas).
+    pub fn new(
+        config: Config,
+        characters: Vec<Character>,
+        output: Vec<String>,
+        echo: Option<String>,
+        debug: bool,
+    ) -> Result<Self> {
         let souls = Souls::new(
             Voice::new(&config, &characters, None)?,
             characters::whisper_prompt(&characters),
@@ -86,6 +104,7 @@ impl Assistant {
             config,
             characters,
             output,
+            echo,
             debug,
             sample_rate: HEARING_RATE,
             souls,
@@ -116,7 +135,7 @@ impl Assistant {
         let mut idle_since = Instant::now();
         loop {
             match messages.recv_timeout(TICK) {
-                Ok(Message::Samples(samples)) => self.hear(&samples)?,
+                Ok(Message::Samples(samples, at)) => self.hear(samples, at)?,
                 Ok(Message::Wake(word)) => self.open_talk(&word)?,
                 Ok(Message::Word(samples)) => {
                     if let Some(talk) = &mut self.talk {
@@ -152,14 +171,27 @@ impl Assistant {
         }
     }
 
-    fn hear(&mut self, samples: &[f32]) -> Result<()> {
-        // Restos de audio de una conversación ya cerrada.
-        if self.talk.is_none() {
+    fn hear(&mut self, mut samples: Vec<f32>, at: SystemTime) -> Result<()> {
+        // Sin conversación, son restos de una ya cerrada.
+        let (Some(talk), Some(hearing)) = (&mut self.talk, &mut self.hearing) else {
             return Ok(());
+        };
+        if let Some(room) = &mut talk.room {
+            room.echo(&mut samples, self.sample_rate, at);
         }
-        let events = match &mut self.hearing {
-            Some(hearing) => hearing.push(samples)?,
-            None => return Ok(()),
+        let clean = hearing.clean(&samples, at)?;
+        let sounding = !talk.player.is_idle();
+        hearing.segmenter.set_guard(sounding && self.config.conversation.cancel_echo);
+        let events = match &mut talk.call {
+            // Hasta que no digan su nombre, como si no oyera nada.
+            Some(call) if sounding && !hearing.segmenter.is_speaking() => match call.push(&clean) {
+                Some(after_name) => {
+                    self.interrupt();
+                    self.on_called(&after_name)?
+                }
+                None => Vec::new(),
+            },
+            _ => hearing.listen(&clean)?,
         };
         for event in events {
             match event {
@@ -169,6 +201,20 @@ impl Assistant {
         }
         self.check_opening(Duration::from_secs_f64(samples.len() as f64 / self.sample_rate as f64));
         Ok(())
+    }
+
+    /// Le han callado por su nombre: a escuchar, con un bip si no ha dicho nada más.
+    fn on_called(&mut self, after_name: &[f32]) -> Result<Vec<SpeechEvent>> {
+        let (Some(talk), Some(hearing)) = (&mut self.talk, &mut self.hearing) else {
+            return Ok(Vec::new());
+        };
+        talk.last_activity = Instant::now();
+        hearing.reset();
+        let events = hearing.listen(after_name)?;
+        if events.is_empty() {
+            talk.player.play(&Audio::beep());
+        }
+        Ok(events)
     }
 
     /// Tras el wake word: si sigue hablando, un bip; si se calla, el saludo.
@@ -224,9 +270,28 @@ impl Assistant {
         let id = self.souls.say(who, &phrase);
         self.souls.wake(who);
         self.open_ears()?;
+        let player = match self.echo {
+            Some(_) => Player::muted(),
+            None => Player::open_priority(&self.output)?,
+        };
+        let room = match (&self.echo, player.air()) {
+            (Some(echo), Some(air)) => Some(Room::new(echo, air)?),
+            _ => None,
+        };
+        if let Some(hearing) = self.hearing.as_mut().filter(|_| self.config.conversation.cancel_echo) {
+            let only_name = self.config.conversation.interruption == Interruption::Name;
+            hearing.cancel_echo_of(player.playback(), only_name);
+        }
+        let call = match self.config.conversation.interruption {
+            Interruption::Voice => None,
+            Interruption::Name => {
+                let models = train::wake_models(&self.characters[who..=who], false, None)?;
+                Some(NameCall::new(models)?)
+            }
+        };
         self.talk = Some(Talk {
             who,
-            player: Player::open_priority(&self.output)?,
+            player,
             opening: Some(Opening {
                 phrase: phrase.clone(),
                 id,
@@ -237,11 +302,15 @@ impl Assistant {
             word: Vec::new(),
             unanswered: false,
             synthesizing: None,
-            transcribing: 0,
+            said: phrase.clone(),
+            overlaps: false,
+            transcribing: VecDeque::new(),
             heard: String::new(),
             closing: false,
             last_activity: Instant::now(),
             speech_end: None,
+            call,
+            room,
         });
         self.debug(format!("conversación con {} abierta en {} ms", self.characters[who].name, start.elapsed().as_millis()));
         self.last_wake = phrase;
@@ -252,6 +321,13 @@ impl Assistant {
         self.debug("empieza a hablar");
         let Some(talk) = &mut self.talk else { return };
         talk.last_activity = Instant::now();
+        talk.overlaps = !talk.player.is_idle();
+        self.interrupt();
+    }
+
+    /// Se calla, si estaba hablando.
+    fn interrupt(&mut self) {
+        let Some(talk) = &mut self.talk else { return };
         if talk.is_speaking() {
             self.souls.hush();
             talk.player.stop();
@@ -272,7 +348,7 @@ impl Assistant {
         let now = Instant::now();
         talk.last_activity = now;
         talk.speech_end = now.checked_sub(Duration::from_millis(END_SILENCE_MS as u64));
-        talk.transcribing += 1;
+        talk.transcribing.push_back(talk.overlaps.then(|| talk.said.clone()));
         let mut audio = std::mem::take(&mut talk.word);
         audio.extend(speech);
         self.souls.transcribe(audio);
@@ -316,8 +392,14 @@ impl Assistant {
     fn on_text(&mut self, text: &str) {
         let still_talking = self.hearing.as_ref().is_some_and(|h| h.segmenter.is_speaking());
         let Some(talk) = &mut self.talk else { return };
-        talk.transcribing = talk.transcribing.saturating_sub(1);
-        if !text.is_empty() {
+        let names = self.characters[talk.who].names();
+        let own_voice = talk.transcribing.pop_front().flatten().is_some_and(|said| {
+            exit_words::is_own_voice(text, &said)
+                && !exit_words::matches(text, &self.config.conversation.exit_words, &names)
+        });
+        if own_voice {
+            eprintln!("— eco descartado: {text}");
+        } else if !text.is_empty() {
             eprintln!("Tú: {text}");
             if !talk.heard.is_empty() {
                 talk.heard.push(' ');
@@ -325,12 +407,11 @@ impl Assistant {
             talk.heard.push_str(text);
         }
         // Era una pausa a mitad de frase: se contesta a todo junto cuando termine.
-        if still_talking || talk.transcribing > 0 {
+        if still_talking || !talk.transcribing.is_empty() {
             return;
         }
         let who = talk.who;
         let character = &self.characters[who];
-        let names = character.names();
         let mut heard = std::mem::take(&mut talk.heard);
         let unanswered = std::mem::take(&mut talk.unanswered);
         let reply = if exit_words::is_only_name(&heard, &names) {
@@ -353,13 +434,14 @@ impl Assistant {
         };
         eprintln!("{}: {reply}", character.name);
         talk.synthesizing = Some(self.souls.say(who, &reply));
+        talk.said = reply;
     }
 
     /// Cierra la conversación al despedirse o tras un rato de silencio.
     fn check_silence(&mut self) -> Result<()> {
         let hearing_speech = self.hearing.as_ref().is_some_and(|h| h.segmenter.is_speaking());
         let Some(talk) = &mut self.talk else { return Ok(()) };
-        if talk.is_speaking() || talk.transcribing > 0 || hearing_speech {
+        if talk.is_speaking() || !talk.transcribing.is_empty() || hearing_speech {
             talk.last_activity = Instant::now();
             return Ok(());
         }

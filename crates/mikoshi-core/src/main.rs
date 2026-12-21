@@ -1,3 +1,4 @@
+mod call;
 mod characters;
 mod config;
 mod exit_words;
@@ -89,6 +90,9 @@ enum Cmd {
         /// Usa este WAV en vez del micro, a tiempo real (para pruebas)
         #[arg(long)]
         simular: Option<PathBuf>,
+        /// Con --simular: el micro oye también lo que suena, como con "cascos" o "altavoces". No abre la salida de audio
+        #[arg(long, requires = "simular")]
+        eco: Option<String>,
         /// Usa los modelos de voz sintética aunque tengas los tuyos
         #[arg(long)]
         temporal: bool,
@@ -101,6 +105,8 @@ enum Cmd {
     Conversar {
         #[arg(long)]
         salida: Option<String>,
+        #[arg(long)]
+        eco: Option<String>,
         #[arg(long)]
         debug: bool,
     },
@@ -148,6 +154,7 @@ fn main() -> Result<()> {
         micro: None,
         debug: false,
         simular: None,
+        eco: None,
         temporal: false,
         salida: None,
     }) {
@@ -158,12 +165,12 @@ fn main() -> Result<()> {
         Cmd::Entrenar { palabra, temporal } => train::train(palabra.as_deref(), temporal),
         Cmd::Personajes => train::show_characters(),
         Cmd::Probar { wav, umbral, temporal } => probar(&wav, umbral, temporal),
-        Cmd::Escuchar { umbral, micro, debug, simular, temporal, salida } => {
-            escuchar(umbral, micro.as_deref(), debug, simular.as_deref(), temporal, salida.as_deref())
+        Cmd::Escuchar { umbral, micro, debug, simular, eco, temporal, salida } => {
+            escuchar(umbral, micro.as_deref(), debug, simular.as_deref(), eco, temporal, salida.as_deref())
         }
-        Cmd::Conversar { salida, debug } => {
+        Cmd::Conversar { salida, eco, debug } => {
             let config = Config::load(Path::new(CONFIG))?;
-            Assistant::new(config, characters::load()?, prioridad_salida(salida.as_deref()), debug)?.run()
+            Assistant::new(config, characters::load()?, prioridad_salida(salida.as_deref()), eco, debug)?.run()
         }
         Cmd::Decir { texto, personaje, salida, robot, guardar } => {
             decir(personaje.as_deref(), texto.as_deref(), salida.as_deref(), robot.as_deref(), guardar.as_deref())
@@ -307,6 +314,7 @@ fn escuchar(
     micro: Option<&str>,
     debug: bool,
     simular: Option<&Path>,
+    eco: Option<String>,
     temporal: bool,
     salida: Option<&str>,
 ) -> Result<()> {
@@ -324,6 +332,7 @@ fn escuchar(
     let options = Options {
         wake_models: train::wake_models(&characters, temporal, umbral)?,
         output: salida.map(String::from),
+        echo: eco,
         debug,
     };
     Resident::new(options, source)?.run()

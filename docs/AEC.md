@@ -1,0 +1,43 @@
+# Cancelación de eco
+
+El micro de los cascos oye lo que sale por ellos, y Mikoshi se interrumpía a sí mismo. La cancelación de eco (AEC) le resta al micro lo que está sonando.
+
+## Elección: AEC3 de WebRTC, con el crate `sonora`
+Es la que usan Chrome y Meet, reescrita en Rust. No hay que instalar nada: ni C++, ni DLL.
+
+## Comparación
+Seis casos sin conexión, con la voz de Mikoshi y la de Johnny pasadas por una habitación simulada y tu voz (tus muestras del wake word) encima. "Deriva" son relojes distintos en micro y altavoz, lo normal entre dos aparatos USB.
+
+- **AEC3 (`sonora`)** ← elegida. Quita 29-30 dB con cascos y 21-45 con altavoces, también con deriva. ~40 µs por cada 10 ms de audio.
+- **AEC3 (`aec3`, otro port).** Casi igual: 21-29 dB, 57 µs. Su API va por grafos y su autor avisa de que cambiará.
+- **AEC3 (`webrtc-audio-processing`, el original en C++).** No la he medido: en Windows necesita Meson y pkg-config, que no tienes.
+- **DSP de voz de Windows (Voice Capture DSP).** 33-38 dB con cascos y 20-32 con altavoces, 19 µs. Con deriva se queda en 1 dB. Probado en modo filtro, dándole yo el audio; en su otro modo abre él los dispositivos, solo saca 16 kHz y no se puede probar con audio simulado.
+- **Captura en modo Communications.** No la he medido: solo actúa con dispositivos reales sonando, y depende de lo que traiga el controlador de cada micro.
+- **SpeexDSP (`aec-rs`).** 5-13 dB, 14 con su filtro extra. Unos 100 µs. Necesita CMake y LLVM para compilar.
+
+## Cómo está montado
+- Solo vive en el proceso de conversación. El residente no carga nada.
+- La salida de audio guarda copia de lo que suena, con su hora. El micro llega con la suya, puesta al capturar. Con las dos se casan; si se separan más de 30 ms, se realinea.
+- Son dos AEC3 a la vez. Una desconfía hasta conocer la habitación, y sin eco que aprender (cascos y SoloCast) taparía tu voz. La otra no la tapa, pero al principio se le escapa el eco. Se usa la primera hasta que las dos coinciden durante 3 s de voz.
+- **Guardia.** Mientras suena su voz, para interrumpirle hacen falta casi 300 ms de voz dentro de 400, y por encima de -45 dB.
+- **Su propia voz.** Si lo transcrito coincide en un 70 % con lo que estaba diciendo, se descarta. Solo si empezó mientras sonaba, y nunca si es una palabra de salida.
+- **`interrupcion = "nombre"`** en `config/mikoshi.toml`: mientras habla solo se calla si oye el wake word del personaje activo.
+
+## Resultado con la conversación entera
+Micro simulado, `--eco cascos` y `--eco altavoces`, con los dos personajes. Hubo un juego abierto todo el rato, así que las latencias son peores de lo normal.
+
+- **Autointerrupciones en una conversación de 42 s sin que nadie le corte.** Antes: 4 por conversación con cascos y 9 con altavoces, con las mismas frases inventadas que veías ("¿Quieres?"). Ahora: 0 en las 4.
+- **Interrumpirle hablando.** Cascos: 2 de 2, a los 0,46 y 0,68 s. Altavoces: 1 de 2 mientras hablaba, a los 0,77 s; en la otra te oyó, pero sin callarse antes.
+- **`interrupcion = "nombre"`.** 3 de 4. Falló Johnny con altavoces.
+
+## Límites
+- No está probado con tu micro ni tus cascos: todo es audio simulado y en silencio.
+- Con altavoces y el eco más fuerte que tu voz, la primera palabra de una respuesta aún puede colarse: pasó en 1 de 12 conversaciones, con el PC cargado por un juego.
+- Con altavoces a ese volumen, interrumpirle suele costar entre 1 y 2,5 s en vez de 0,4, y alguna vez no se entera.
+- En modo "nombre", si su propia respuesta contiene su nombre, puede callarse solo.
+
+## Repetir la prueba
+```powershell
+.\target\release\mikoshi escuchar -d --simular clip.wav --eco cascos      # o altavoces
+```
+No abre la salida de audio. Con `cancelar_eco = false` en `config/mikoshi.toml` se oye el fallo original en los mensajes ("— interrumpido").

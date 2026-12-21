@@ -2,19 +2,25 @@ use anyhow::{anyhow, Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 pub const DEFAULT_PRIORITY: &[&str] = &["solocast", "lightspeed - wireless", "lightspeed - usb"];
 
 /// Trozos en espera (unos 5 s): no se pierde nada mientras se abre el proceso de conversación.
 const QUEUE: usize = 512;
 
+/// Un trozo de micro y cuándo se oyó su última muestra.
+pub struct Chunk {
+    pub samples: Vec<f32>,
+    pub at: SystemTime,
+}
+
 pub struct Mic {
     _stream: Stream,
     pub sample_rate: u32,
     pub device_name: String,
     pub priority: Option<usize>,
-    rx: Receiver<Vec<f32>>,
+    rx: Receiver<Chunk>,
 }
 
 pub fn parse_priority(arg: Option<&str>) -> Vec<String> {
@@ -68,7 +74,7 @@ impl Mic {
         let format = supported.sample_format();
         let config: StreamConfig = supported.config();
         let sample_rate = config.sample_rate;
-        let (tx, rx) = mpsc::sync_channel::<Vec<f32>>(QUEUE);
+        let (tx, rx) = mpsc::sync_channel::<Chunk>(QUEUE);
 
         let stream = match format {
             SampleFormat::F32 => build::<f32>(&device, &config, tx)?,
@@ -89,11 +95,11 @@ impl Mic {
         })
     }
 
-    pub fn recv(&self) -> Option<Vec<f32>> {
+    pub fn recv(&self) -> Option<Chunk> {
         self.rx.recv().ok()
     }
 
-    pub fn recv_timeout(&self, timeout: Duration) -> Option<Vec<f32>> {
+    pub fn recv_timeout(&self, timeout: Duration) -> Option<Chunk> {
         match self.rx.recv_timeout(timeout) {
             Ok(v) => Some(v),
             Err(RecvTimeoutError::Timeout) | Err(RecvTimeoutError::Disconnected) => None,
@@ -105,7 +111,7 @@ impl Mic {
     }
 }
 
-fn build<T>(device: &Device, config: &StreamConfig, tx: SyncSender<Vec<f32>>) -> Result<Stream>
+fn build<T>(device: &Device, config: &StreamConfig, tx: SyncSender<Chunk>) -> Result<Stream>
 where
     T: SizedSample,
     f32: FromSample<T>,
@@ -114,13 +120,14 @@ where
     let stream = device.build_input_stream::<T, _, _>(
         config.clone(),
         move |data: &[T], _| {
-            let mono: Vec<f32> = data
+            let at = SystemTime::now();
+            let samples: Vec<f32> = data
                 .chunks(channels)
                 .map(|frame| {
                     frame.iter().map(|s| s.to_sample::<f32>()).sum::<f32>() / channels as f32
                 })
                 .collect();
-            let _ = tx.try_send(mono);
+            let _ = tx.try_send(Chunk { samples, at });
         },
         |err| eprintln!("[micro] error: {err}"),
         None,

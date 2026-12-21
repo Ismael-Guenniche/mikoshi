@@ -75,17 +75,20 @@ Si dices solo "Mikoshi" y te callas 1 s, saluda y espera. De momento repite lo q
 El silencio que cierra la conversación, la espera del saludo y las palabras de salida están en `config/mikoshi.toml`.
 
 - `mikoshi escuchar -d` muestra tiempos y latencias.
-- `mikoshi escuchar --simular clip.wav` usa un WAV en vez del micro.
+- `mikoshi escuchar --simular clip.wav` usa un WAV en vez del micro. Con `--eco cascos` o `--eco altavoces`, ese micro oye también lo que dice Mikoshi, sin que suene nada.
 - `$env:MIKOSHI_MUDO = 1` hace que ningún comando abra la salida de audio.
 
 Son dos procesos: el residente (micro y wake word, unos 15 MB) y el de conversación (Whisper, Piper y VAD), que se abre al oír un wake word y termina tras 15 minutos sin uso para devolver toda la memoria.
+
+Puedes interrumpirle hablando. Su propia voz se resta del micro (cancelación de eco, `docs/AEC.md`), así que no se corta solo.
+Con `interrupcion = "nombre"` en `config/mikoshi.toml`, mientras habla solo se calla si dices su wake word.
 
 ### Personajes
 
 Están en `config/personajes.toml`: nombre, wake words, umbral, voz (Piper + preset robótico), saludos, despedidas y personalidad (para la Fase 3).
 
-- **Mikoshi** ("Mikoshi"): frío y preciso.
-- **Johnny** ("Johnny", "Silverhand", "Johnny Silverhand"): rockero, sarcástico y anticorporaciones.
+- **Mikoshi** ("Mikoshi", solo o con "oye", "ey" o "hey" delante): frío y preciso.
+- **Johnny** ("Johnny", "Silverhand", "Johnny Silverhand", y lo mismo con "oye", "ey" o "hey"): rockero, sarcástico y anticorporaciones.
 
 El que oye su nombre abre la conversación. Cada wake word tiene su modelo y se entrena por separado; mientras falte el tuyo se usa el temporal, si existe.
 Los umbrales están ajustados con voz sintética: al grabar los tuyos, revísalos.
@@ -117,7 +120,7 @@ Si lee mal una palabra, añádela a `[pronunciacion]` en `config/mikoshi.toml`.
 ```
 crates/
   mikoshi-audio/   micro (cpal), grabación, wake word (rustpotter)
-  mikoshi-voz/     oído (Silero VAD, Whisper), voz (Piper), filtro robótico y reproducción
+  mikoshi-voz/     oído (cancelación de eco, Silero VAD, Whisper), voz (Piper), filtro robótico y reproducción
   mikoshi-core/    binario `mikoshi`: proceso residente y proceso de conversación
 config/           ajustes (mikoshi.toml), personajes (personajes.toml) y presets de voz (robot.toml)
 services/         servicios Python (fases siguientes)

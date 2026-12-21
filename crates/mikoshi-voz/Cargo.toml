@@ -12,6 +12,7 @@ hound.workspace = true
 ort.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sonora.workspace = true
 toml.workspace = true
 whisper-rs.workspace = true
 windows.workspace = true

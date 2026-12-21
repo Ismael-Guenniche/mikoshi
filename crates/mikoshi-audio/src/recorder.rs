@@ -24,7 +24,7 @@ pub fn record_samples(
         let deadline = Instant::now() + Duration::from_secs_f32(seconds + 2.0);
         while buf.len() < target && Instant::now() < deadline {
             if let Some(chunk) = mic.recv() {
-                buf.extend(chunk);
+                buf.extend(chunk.samples);
             }
         }
         buf.truncate(target);

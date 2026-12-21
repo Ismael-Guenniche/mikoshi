@@ -78,7 +78,7 @@ pub fn from_mic(micro: Option<&str>) -> Result<()> {
         let Some(chunk) = mic.recv_timeout(Duration::from_secs(3)) else {
             anyhow::bail!("Micro perdido: \"{}\"", mic.device_name);
         };
-        for event in hearing.push(&chunk)? {
+        for event in hearing.push(&chunk.samples)? {
             match event {
                 SpeechEvent::Started => last_partial = Instant::now(),
                 SpeechEvent::Ended(speech) => send(speech, false)?,

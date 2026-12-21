@@ -1,9 +1,11 @@
 pub mod audio;
+pub mod echo;
 pub mod phrases;
 pub mod piper;
 pub mod player;
 pub mod resample;
 pub mod robot;
+pub mod room;
 pub mod segmenter;
 pub mod stt;
 pub mod tts;
@@ -13,9 +15,11 @@ mod vocoder;
 use std::sync::Mutex;
 
 pub use audio::Audio;
+pub use echo::EchoCanceller;
 pub use phrases::split_phrases;
 pub use piper::PiperTts;
-pub use player::{Player, DEFAULT_OUTPUT_PRIORITY};
+pub use player::{Playback, Player, DEFAULT_OUTPUT_PRIORITY};
+pub use room::Room;
 pub use resample::{resample, Resampler};
 pub use robot::{robotize, RobotConfig, RobotFilter, RobotPreset};
 pub use segmenter::{Segmenter, SpeechEvent};

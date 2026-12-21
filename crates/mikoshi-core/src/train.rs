@@ -137,10 +137,10 @@ pub fn wake_models(all: &[Character], temporary: bool, threshold: Option<f32>) -
             let path = if own.exists() && !temporary {
                 own
             } else if provisional.exists() {
-                println!("⚠️  \"{word}\": modelo temporal, con voz sintética. Graba el tuyo: mikoshi grabar --palabra \"{word}\"");
+                eprintln!("⚠️  \"{word}\": modelo temporal, con voz sintética. Graba el tuyo: mikoshi grabar --palabra \"{word}\"");
                 provisional
             } else {
-                println!("⚠️  \"{word}\": sin entrenar. No lo oiré.");
+                eprintln!("⚠️  \"{word}\": sin entrenar. No lo oiré.");
                 continue;
             };
             models.push(WakeModel {

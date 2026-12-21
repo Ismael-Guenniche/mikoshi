@@ -29,6 +29,26 @@ pub struct Conversation {
     pub exit_words: Vec<String>,
     #[serde(rename = "descarga_min")]
     sleep_min: f32,
+    #[serde(rename = "interrupcion", default)]
+    pub interruption: Interruption,
+    #[serde(rename = "cancelar_eco", default = "yes")]
+    pub cancel_echo: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Qué le hace callarse cuando está hablando.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
+pub enum Interruption {
+    /// Que alguien hable.
+    #[default]
+    #[serde(rename = "voz")]
+    Voice,
+    /// Solo el wake word de quien habla.
+    #[serde(rename = "nombre")]
+    Name,
 }
 
 impl Conversation {
@@ -92,6 +112,11 @@ mod tests {
     fn los_ajustes_de_fabrica_son_validos() {
         let config = Config::parse(BUILTIN).unwrap();
         assert!(config.pronunciation.contains_key("mikoshi"));
+        assert!(config.conversation.cancel_echo);
+        assert_eq!(config.conversation.interruption, Interruption::Voice);
+        let by_name = BUILTIN.replace("interrupcion = \"voz\"", "interrupcion = \"nombre\"");
+        assert_eq!(Config::parse(&by_name).unwrap().conversation.interruption, Interruption::Name);
+        assert!(Config::parse(&BUILTIN.replace("= \"voz\"", "= \"grito\"")).is_err());
     }
 
     #[test]

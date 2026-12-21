@@ -1,7 +1,7 @@
 use anyhow::Result;
-use mikoshi_audio::{best_available, Mic};
+use mikoshi_audio::{best_available, Chunk, Mic};
 use mikoshi_voz::Audio;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 const BETTER_MIC_EVERY: Duration = Duration::from_secs(30);
 
@@ -15,16 +15,16 @@ pub enum Source {
     Wav {
         audio: Audio,
         position: usize,
-        start: Option<Instant>,
+        start: Option<(Instant, SystemTime)>,
     },
 }
 
 pub enum Heard {
-    Samples(Vec<f32>),
+    Samples(Chunk),
     /// Hay otro micro abierto: la frecuencia puede haber cambiado.
     Switched,
     /// Se acabó la simulación (sigue dando silencio).
-    Finished(Vec<f32>),
+    Finished(Chunk),
 }
 
 impl Source {
@@ -68,9 +68,9 @@ impl Source {
                 last_check,
             } => {
                 match mic.recv_timeout(Duration::from_secs(3)) {
-                    Some(samples) => {
+                    Some(chunk) => {
                         if !idle || last_check.elapsed() < BETTER_MIC_EVERY {
-                            return Heard::Samples(samples);
+                            return Heard::Samples(chunk);
                         }
                         *last_check = Instant::now();
                         let better = match (best_available(priority), mic.priority) {
@@ -79,7 +79,7 @@ impl Source {
                             (None, _) => false,
                         };
                         if !better {
-                            return Heard::Samples(samples);
+                            return Heard::Samples(chunk);
                         }
                     }
                     None => println!("⚠️  Micro perdido: \"{}\". Busco otro.", mic.device_name),
@@ -99,18 +99,23 @@ impl Source {
                 start,
             } => {
                 let step = audio.sample_rate as usize / 100;
-                let start = start.get_or_insert_with(Instant::now);
-                let due = (*position + step) as f64 / audio.sample_rate as f64;
-                std::thread::sleep(Duration::from_secs_f64(due).saturating_sub(start.elapsed()));
+                let (start, clock) = *start.get_or_insert_with(|| (Instant::now(), SystemTime::now()));
+                let due = Duration::from_secs_f64((*position + step) as f64 / audio.sample_rate as f64);
+                std::thread::sleep(due.saturating_sub(start.elapsed()));
                 let mut samples: Vec<f32> =
                     audio.samples.iter().skip(*position).take(step).copied().collect();
                 *position += step;
                 let finished = samples.is_empty();
                 samples.resize(step, 0.0);
+                let chunk = Chunk {
+                    samples,
+                    // Como en un micro de verdad: cuándo se oyó, aunque se recoja más tarde.
+                    at: clock + due,
+                };
                 if finished {
-                    Heard::Finished(samples)
+                    Heard::Finished(chunk)
                 } else {
-                    Heard::Samples(samples)
+                    Heard::Samples(chunk)
                 }
             }
         }

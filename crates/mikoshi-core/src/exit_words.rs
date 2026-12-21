@@ -2,6 +2,8 @@
 const NAME_TYPOS: usize = 2;
 /// Los nombres más cortos tienen que sonar igual: "Toni" no es "Yoni".
 const LONG_NAME: usize = 6;
+/// Parte de lo oído que tiene que coincidir para darlo por eco.
+const OWN_VOICE: f32 = 0.7;
 
 /// La frase entera son órdenes de salida, una o varias seguidas ("eso es todo, gracias").
 /// "Para" cierra; "¿para qué sirve?" no.
@@ -31,6 +33,26 @@ pub fn strip_leading_name<'a>(text: &'a str, names: &[String]) -> &'a str {
         rest = after.trim_start();
     }
     rest
+}
+
+/// Lo oído es lo que él mismo estaba diciendo: eco que se ha colado, no una respuesta.
+pub fn is_own_voice(heard: &str, said: &str) -> bool {
+    let (heard, said) = (words(heard), words(said));
+    if heard.is_empty() {
+        return false;
+    }
+    // Palabras en común y en el mismo orden (subsecuencia más larga).
+    let mut row = vec![0; said.len() + 1];
+    for h in &heard {
+        let mut diagonal = 0;
+        for (j, s) in said.iter().enumerate() {
+            let typos = usize::from(h.len() >= LONG_NAME);
+            let same = distance(&sound(h), &sound(s)) <= typos;
+            let best = if same { diagonal + 1 } else { row[j].max(row[j + 1]) };
+            diagonal = std::mem::replace(&mut row[j + 1], best);
+        }
+    }
+    row[said.len()] as f32 >= OWN_VOICE * heard.len() as f32
 }
 
 fn without_name(text: &str, names: &[String]) -> Vec<String> {
@@ -137,6 +159,17 @@ mod tests {
         assert!(!matches("Gracias, Johnny.", &list(), &mikoshi()));
         assert_eq!(strip_leading_name("Silverhand, ¿qué hora es?", &johnny()), "¿qué hora es?");
         assert_eq!(strip_leading_name("¿Qué hora es, Johnny?", &johnny()), "¿Qué hora es, Johnny?");
+    }
+
+    #[test]
+    fn reconoce_su_propia_voz() {
+        let said = "Recibido. Mañana hará sol en casi toda la península.";
+        for echo in ["Recibido.", "mañana hará sol", "Recibida, mañana hará sola en casi toda"] {
+            assert!(is_own_voice(echo, said), "{echo}");
+        }
+        for other in ["", "¿Y pasado mañana?", "Calla un momento", "Sol en Madrid, por favor"] {
+            assert!(!is_own_voice(other, said), "{other}");
+        }
     }
 
     #[test]

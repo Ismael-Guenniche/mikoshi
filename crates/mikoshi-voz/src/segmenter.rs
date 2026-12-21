@@ -11,6 +11,12 @@ const START_THRESHOLD: f32 = 0.5;
 const END_THRESHOLD: f32 = 0.35;
 /// Voz seguida necesaria para dar una frase por empezada (evita clics y golpes).
 const START_FRAMES: usize = frames(96);
+/// En guardia (mientras suena su propia voz): casi 300 ms de voz en una ventana algo mayor,
+/// porque entre sílabas hay huecos, y con más energía que un resto de eco.
+const GUARD_FRAMES: usize = frames(300);
+const GUARD_WINDOW: usize = frames(400);
+/// -45 dB. Quien habla cerca del micro ronda los -25.
+const GUARD_LEVEL: f32 = 0.0056;
 /// Audio anterior al inicio que se conserva, para no perder la primera sílaba.
 const PRE_ROLL: usize = frames(320);
 /// Frase más larga: Whisper trabaja en ventanas de 30 s.
@@ -30,6 +36,9 @@ pub struct Segmenter {
     recent: VecDeque<Vec<f32>>,
     speech: Vec<f32>,
     speaking: bool,
+    guard: bool,
+    /// Qué trozos de los últimos tenían voz, estando en guardia.
+    window: VecDeque<bool>,
     run: usize,
     silence: usize,
     /// Trozos con voz de la frase en curso o, si ya ha acabado, de la última.
@@ -44,9 +53,20 @@ impl Segmenter {
             recent: VecDeque::new(),
             speech: Vec::new(),
             speaking: false,
+            guard: false,
+            window: VecDeque::new(),
             run: 0,
             silence: 0,
             voiced: 0,
+        }
+    }
+
+    /// En guardia cuesta más dar una frase por empezada.
+    pub fn set_guard(&mut self, guard: bool) {
+        if self.guard != guard {
+            self.guard = guard;
+            self.window.clear();
+            self.run = 0;
         }
     }
 
@@ -71,15 +91,31 @@ impl Segmenter {
     pub fn push(&mut self, frame: &[f32], probability: f32) -> Option<SpeechEvent> {
         if !self.speaking {
             self.recent.push_back(frame.to_vec());
-            if self.recent.len() > PRE_ROLL + START_FRAMES {
+            if self.recent.len() > PRE_ROLL + GUARD_WINDOW {
                 self.recent.pop_front();
             }
-            self.run = if probability >= START_THRESHOLD { self.run + 1 } else { 0 };
-            if self.run < START_FRAMES {
-                return None;
-            }
+            let voiced = probability >= START_THRESHOLD;
+            let window = if self.guard {
+                self.window.push_back(voiced && level(frame) >= GUARD_LEVEL);
+                if self.window.len() > GUARD_WINDOW {
+                    self.window.pop_front();
+                }
+                self.voiced = self.window.iter().filter(|v| **v).count();
+                if self.voiced < GUARD_FRAMES {
+                    return None;
+                }
+                self.window.clear();
+                GUARD_WINDOW
+            } else {
+                self.run = if voiced { self.run + 1 } else { 0 };
+                if self.run < START_FRAMES {
+                    return None;
+                }
+                self.voiced = self.run;
+                START_FRAMES
+            };
+            self.recent.drain(..self.recent.len().saturating_sub(PRE_ROLL + window));
             self.speaking = true;
-            self.voiced = self.run;
             self.run = 0;
             self.silence = 0;
             self.speech = self.recent.drain(..).flatten().collect();
@@ -95,6 +131,10 @@ impl Segmenter {
         self.speaking = false;
         Some(SpeechEvent::Ended(std::mem::take(&mut self.speech)))
     }
+}
+
+fn level(frame: &[f32]) -> f32 {
+    (frame.iter().map(|s| s * s).sum::<f32>() / frame.len() as f32).sqrt()
 }
 
 #[cfg(test)]
@@ -128,6 +168,21 @@ mod tests {
         assert!(feed(&mut s, 0.0, 10).is_empty());
         assert!(feed(&mut s, 0.9, 10).is_empty());
         assert!(s.is_speaking());
+    }
+
+    #[test]
+    fn en_guardia_exige_mas_voz_y_mas_energia() {
+        let mut s = Segmenter::new(512);
+        s.set_guard(true);
+        // Restos de eco: cortos o flojos.
+        assert!(feed(&mut s, 0.9, GUARD_FRAMES - 1).is_empty());
+        assert!(feed(&mut s, 0.0, GUARD_WINDOW).is_empty());
+        assert!((0..50).all(|_| s.push(&[0.002; VAD_FRAME], 0.9).is_none()));
+        // Una interrupción de verdad, con un hueco entre sílabas.
+        assert!(feed(&mut s, 0.9, 5).is_empty());
+        assert!(feed(&mut s, 0.1, 2).is_empty());
+        assert_eq!(feed(&mut s, 0.9, 6), [SpeechEvent::Started]);
+        assert_eq!(s.voiced_ms(), (GUARD_FRAMES + 2) * 32);
     }
 
     #[test]

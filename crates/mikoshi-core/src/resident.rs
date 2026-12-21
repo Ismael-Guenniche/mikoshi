@@ -6,7 +6,7 @@ use crate::link::{Message, CLOSED};
 use crate::source::{Heard, Source};
 use crate::{clock, recall::Recall};
 use anyhow::{Context, Result};
-use mikoshi_audio::{WakeDetector, WakeModel};
+use mikoshi_audio::{Chunk, WakeDetector, WakeModel};
 use std::io::Read;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 pub struct Options {
     pub wake_models: Vec<WakeModel>,
     pub output: Option<String>,
+    /// Eco que se simula en el micro (para pruebas).
+    pub echo: Option<String>,
     pub debug: bool,
 }
 
@@ -35,6 +37,9 @@ impl Chamber {
         command.arg("conversar").stdin(Stdio::piped()).stdout(Stdio::piped());
         if let Some(output) = &options.output {
             command.args(["--salida", output]);
+        }
+        if let Some(echo) = &options.echo {
+            command.args(["--eco", echo]);
         }
         if options.debug {
             command.arg("--debug");
@@ -109,12 +114,12 @@ impl Resident {
         loop {
             let talking = self.chamber.as_ref().is_some_and(Chamber::is_talking);
             match self.source.next(!talking) {
-                Heard::Samples(samples) => self.hear(samples, talking)?,
-                Heard::Finished(samples) => {
+                Heard::Samples(chunk) => self.hear(chunk, talking)?,
+                Heard::Finished(chunk) => {
                     if !talking {
                         return Ok(());
                     }
-                    self.hear(samples, talking)?;
+                    self.hear(chunk, talking)?;
                 }
                 Heard::Switched => {
                     let rate = self.source.sample_rate();
@@ -131,9 +136,9 @@ impl Resident {
         }
     }
 
-    fn hear(&mut self, samples: Vec<f32>, talking: bool) -> Result<()> {
+    fn hear(&mut self, Chunk { samples, at }: Chunk, talking: bool) -> Result<()> {
         if talking {
-            self.tell(Message::Samples(samples));
+            self.tell(Message::Samples(samples, at));
             return Ok(());
         }
         self.recall.push(&samples);
@@ -159,7 +164,7 @@ impl Resident {
             chamber.talking.store(true, Ordering::SeqCst);
         }
         self.tell(Message::Word(word));
-        self.tell(Message::Samples(after_word));
+        self.tell(Message::Samples(after_word, at));
         Ok(())
     }
 
