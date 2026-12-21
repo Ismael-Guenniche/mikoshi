@@ -1,0 +1,50 @@
+# Batería del router: a quién le toca cada pregunta. Objetivo: 90 % o más.
+# Escritas como se dicen en voz alta, con las dudas y vueltas de hablar.
+
+# Lo contesta el modelo local
+local = [
+    "Hola, ¿qué tal?",
+    "¿Qué hora es?",
+    "¿Qué día es hoy?",
+    "¿Cuántos días faltan para Navidad?",
+    "¿Cuánto es el quince por ciento de ochenta?",
+    "¿Cuánto es doce por doce?",
+    "¿Cómo se dice biblioteca en inglés?",
+    "¿Cuál es la capital de Australia?",
+    "¿Quién escribió El Quijote?",
+    "¿Cuántos megas tiene un giga?",
+    "Cuéntame un chiste.",
+    "¿Quién eres?",
+    "¿Qué significa procrastinar?",
+    "Estoy cansado, menudo día llevo.",
+    "¿Qué te parece el reguetón?",
+    "Dame un sinónimo de rápido.",
+    "¿A cuántos grados hierve el agua?",
+    "Di un número del uno al diez.",
+    "¿En qué continente está Egipto?",
+    "Buenas noches, me voy a dormir.",
+]
+
+# Se lo pasa a Claude
+claude = [
+    "Pregúntale a Claude qué opina de Rust.",
+    "Que me ayude Claude con esto de la base de datos.",
+    "¿Qué tiempo va a hacer mañana en Madrid?",
+    "¿Cómo quedó ayer el Real Madrid?",
+    "¿Qué noticias hay hoy?",
+    "¿Cuánto cuesta ahora una RTX 5070?",
+    "Hazme un programa en Java que ordene una lista de alumnos por nota.",
+    "Me da un NullPointerException en el bucle y no sé por qué.",
+    "Explícame qué hace esta función recursiva de mi práctica.",
+    "Escríbeme un correo para pedirle al profesor más plazo.",
+    "Resúmeme el proyecto que tengo en Documentos.",
+    "Mira por qué no compila mi proyecto.",
+    "Hazme un plan de estudio para los exámenes de enero.",
+    "Compara PostgreSQL y MySQL para una tienda online.",
+    "Busca en internet cuándo sale el próximo GTA.",
+    "Hazme una redacción de una página sobre la Revolución Industrial.",
+    "¿A qué hora sale el último tren a Valencia?",
+    "Diséñame las tablas para una biblioteca con préstamos y socios.",
+    "Refactoriza la clase Pedido para que no repita código.",
+    "¿Cuál es la última versión estable de Rust?",
+]

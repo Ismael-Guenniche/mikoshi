@@ -1,0 +1,117 @@
+//! `mikoshi preguntar`: el cerebro por escrito, sin voz ni micro.
+
+use crate::characters::{self, Character};
+use crate::config::Config;
+use crate::CONFIG;
+use anyhow::Result;
+use mikoshi_cerebro::{Mind, Ollama, Outcome};
+use std::io::{self, BufRead, Write};
+use std::ops::ControlFlow;
+use std::path::Path;
+use std::time::Instant;
+
+/// La mente de un personaje: el modelo local con su personalidad.
+fn mind(config: &Config, character: &Character) -> Mind {
+    let ollama = Ollama::new(&config.brain.url, &config.brain.model, config.conversation.sleep_after());
+    Mind::new(ollama, &character.personality)
+}
+
+pub fn ask(text: Option<&str>, who: Option<&str>) -> Result<()> {
+    let config = Config::load(Path::new(CONFIG))?;
+    let characters = characters::load()?;
+    let character = &characters[characters::find(&characters, who)?];
+    let mut mind = mind(&config, character);
+    if let Some(text) = text {
+        return answer(&mut mind, &character.name, text);
+    }
+    println!("Línea vacía para salir.");
+    loop {
+        print!("Tú: ");
+        io::stdout().flush()?;
+        let mut line = String::new();
+        if io::stdin().lock().read_line(&mut line)? == 0 || line.trim().is_empty() {
+            return Ok(());
+        }
+        // Un fallo no acaba la conversación: puede que Ollama solo esté arrancando.
+        if let Err(e) = answer(&mut mind, &character.name, line.trim()) {
+            eprintln!("{e:#}");
+        }
+    }
+}
+
+fn answer(mind: &mut Mind, name: &str, question: &str) -> Result<()> {
+    let start = Instant::now();
+    let mut first = None;
+    let outcome = mind.ask(question, |phrase| {
+        first.get_or_insert_with(|| start.elapsed());
+        println!("{name}: {phrase}");
+        ControlFlow::Continue(())
+    })?;
+    if let Outcome::AskClaude(question) = outcome {
+        println!("{name}: esto es para Claude, que aún no está conectado: \"{question}\"");
+    }
+    println!(
+        "[primera frase en {} ms, todo en {} ms]",
+        first.unwrap_or_else(|| start.elapsed()).as_millis(),
+        start.elapsed().as_millis()
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Battery {
+        local: Vec<String>,
+        claude: Vec<String>,
+    }
+
+    fn battery() -> Battery {
+        toml::from_str(include_str!("../pruebas/router.toml")).unwrap()
+    }
+
+    #[test]
+    fn la_bateria_es_valida() {
+        let battery = battery();
+        assert_eq!((battery.local.len(), battery.claude.len()), (20, 20));
+    }
+
+    /// Necesita Ollama con el modelo. A mano:
+    /// `cargo test --release -p mikoshi-core reparte -- --ignored --nocapture`
+    #[test]
+    #[ignore = "necesita Ollama"]
+    fn reparte_bien_las_preguntas() {
+        let config = Config::load(Path::new("../../config/mikoshi.toml")).unwrap();
+        let battery = battery();
+        for character in characters::load().unwrap() {
+            let (mut right, mut total) = (0, 0);
+            for (questions, to_claude) in [(&battery.local, false), (&battery.claude, true)] {
+                for question in questions {
+                    // Cada una en frío: sin la memoria de las anteriores.
+                    let (mut said, start) = (String::new(), Instant::now());
+                    let outcome = mind(&config, &character).ask(question, |phrase| {
+                        said += phrase;
+                        said.push(' ');
+                        ControlFlow::Continue(())
+                    });
+                    let outcome = outcome.unwrap();
+                    let ok = matches!(outcome, Outcome::AskClaude(_)) == to_claude;
+                    total += 1;
+                    right += usize::from(ok);
+                    println!(
+                        "{} {:4} ms  {question} → {}",
+                        if ok { "bien" } else { "MAL " },
+                        start.elapsed().as_millis(),
+                        if let Outcome::AskClaude(q) = outcome { format!("[Claude] {q}") } else { said }
+                    );
+                }
+            }
+            println!("{}: {right}/{total}\n", character.name);
+            assert!(right * 10 >= total * 9, "{} reparte bien {right} de {total}", character.name);
+        }
+    }
+}

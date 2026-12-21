@@ -1,3 +1,4 @@
+mod ask;
 mod call;
 mod characters;
 mod config;
@@ -126,6 +127,13 @@ enum Cmd {
         #[arg(short, long)]
         guardar: Option<PathBuf>,
     },
+    /// Pregunta por escrito, sin voz. Sin texto, conversa: una pregunta por línea
+    Preguntar {
+        texto: Option<String>,
+        /// Quién contesta, de config/personajes.toml. Sin esto, el primero
+        #[arg(short, long)]
+        personaje: Option<String>,
+    },
     /// Pasa a texto un WAV o, sin él, lo que oiga el micro
     Transcribir {
         wav: Option<PathBuf>,
@@ -175,6 +183,7 @@ fn main() -> Result<()> {
         Cmd::Decir { texto, personaje, salida, robot, guardar } => {
             decir(personaje.as_deref(), texto.as_deref(), salida.as_deref(), robot.as_deref(), guardar.as_deref())
         }
+        Cmd::Preguntar { texto, personaje } => ask::ask(texto.as_deref(), personaje.as_deref()),
         Cmd::Transcribir { wav: Some(wav), .. } => transcribe::from_file(&wav),
         Cmd::Transcribir { wav: None, micro } => transcribe::from_mic(micro.as_deref()),
         Cmd::Robot { wav, preset, guardar, salida } => {

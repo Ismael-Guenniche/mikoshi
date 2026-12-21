@@ -20,6 +20,11 @@ cancelar_eco = true
 # Nombres y palabras raras que tiene que escribir bien. Pocas: con ruido, Whisper puede repetir lo que hay aquí
 vocabulario = ["Mikoshi", "Johnny", "Silverhand", "choom", "Night City"]
 
+[cerebro]
+# Modelo local que contesta lo fácil y decide qué va a Claude. Tiene que estar en `ollama list`
+modelo = "qwen3.5:4b"
+ollama = "http://127.0.0.1:11434"
+
 # Cómo decirle a la voz las palabras que lee mal: con otra grafía o con fonemas entre [[ ]].
 [pronunciacion]
 mikoshi = "[[mik'oSi]]"

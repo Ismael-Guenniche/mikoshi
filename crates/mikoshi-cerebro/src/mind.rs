@@ -1,0 +1,230 @@
+use crate::ollama::{Message, Ollama};
+use crate::phrases::Phrases;
+use anyhow::Result;
+use chrono::{Datelike, Local, NaiveDateTime, Timelike};
+use serde_json::{json, Value};
+use std::cell::Cell;
+use std::ops::ControlFlow;
+
+/// Mensajes que recuerda de la conversación, contando los dos lados.
+const MEMORY: usize = 20;
+const DELEGATE: &str = "preguntar_a_claude";
+
+const RULES: &str = "\
+Lo que escribes se lee en voz alta. Contesta en una o dos frases cortas, sin listas, markdown ni emojis.
+
+Antes de contestar, decide quién responde:
+- Tú: saludos, despedidas, desahogos, charla, opiniones, hora y fecha, cuentas sencillas, traducciones cortas, definiciones y cultura general que sepas seguro.
+- Claude, con la herramienta preguntar_a_claude: programar, depurar o explicar código; buscar en internet o cualquier dato actual (tiempo, noticias, precios, resultados, horarios); textos largos (redacciones, correos, resúmenes); planes, comparaciones y problemas de varios pasos; todo lo que trate de archivos o proyectos del usuario; y siempre que pida hablar con Claude.
+Si dudas de un dato, no te lo inventes: pásaselo a Claude. No digas que hay que preguntarle: usa la herramienta, y no escribas nada más.
+La hora y la fecha, solo si te las preguntan.";
+
+/// En qué ha quedado una pregunta.
+#[derive(Debug, PartialEq)]
+pub enum Outcome {
+    /// Ha contestado el modelo local.
+    Answered,
+    /// Le toca a Claude, con esta pregunta. Aún no se le ha preguntado: gasta cuota.
+    AskClaude(String),
+    /// Han cortado la respuesta a mitad.
+    Interrupted,
+}
+
+/// El modelo local con la personalidad de un personaje y la memoria de la conversación.
+pub struct Mind {
+    ollama: Ollama,
+    personality: String,
+    memory: Vec<Message>,
+}
+
+impl Mind {
+    pub fn new(ollama: Ollama, personality: &str) -> Self {
+        Self { ollama, personality: personality.trim().to_string(), memory: Vec::new() }
+    }
+
+    /// Contesta o delega. `on_phrase` recibe cada frase en cuanto está entera; con `Break` se calla.
+    pub fn ask(&mut self, question: &str, mut on_phrase: impl FnMut(&str) -> ControlFlow<()>) -> Result<Outcome> {
+        // Si lo pide por su nombre no hay nada que decidir.
+        if names_claude(question) {
+            self.remember(question, "");
+            return Ok(Outcome::AskClaude(question.to_string()));
+        }
+        let mut messages = vec![Message::new("system", system(&self.personality, Local::now().naive_local()))];
+        messages.extend(self.memory.iter().cloned());
+        messages.push(Message::new("user", question));
+
+        let mut phrases = Phrases::default();
+        let mut said: Vec<String> = Vec::new();
+        let stopped = Cell::new(false);
+        let mut say = |phrase: String| {
+            stopped.set(on_phrase(&phrase).is_break());
+            said.push(phrase);
+            if stopped.get() { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
+        };
+        let calls = self.ollama.chat(&messages, &tools(), |text| phrases.push(text).into_iter().try_for_each(&mut say))?;
+        let delegated = calls.iter().find(|c| c.name == DELEGATE);
+        if delegated.is_none() && !stopped.get() {
+            if let Some(rest) = phrases.finish() {
+                let _ = say(rest);
+            }
+        }
+
+        let outcome = match delegated {
+            _ if stopped.get() => Outcome::Interrupted,
+            // Si se olvida de copiar la pregunta, vale la original.
+            Some(call) => Outcome::AskClaude(
+                call.arguments["pregunta"].as_str().filter(|q| !q.trim().is_empty()).unwrap_or(question).to_string(),
+            ),
+            // "Eso, pregúntaselo a Claude": ha delegado de palabra, sin usar la herramienta.
+            None if said.iter().any(|p| names_claude(p)) => Outcome::AskClaude(question.to_string()),
+            None => Outcome::Answered,
+        };
+        self.remember(question, &said.join(" "));
+        Ok(outcome)
+    }
+
+    fn remember(&mut self, question: &str, answer: &str) {
+        self.memory.push(Message::new("user", question));
+        if !answer.is_empty() {
+            self.memory.push(Message::new("assistant", answer));
+        }
+        let old = self.memory.len().saturating_sub(MEMORY);
+        self.memory.drain(..old);
+    }
+}
+
+fn names_claude(text: &str) -> bool {
+    text.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| w == "claude")
+}
+
+/// Las reglas van antes que el personaje: detrás, uno con mucho carácter se las salta.
+/// La fecha va al final: así Ollama aprovecha lo ya leído de una pregunta a otra.
+fn system(personality: &str, now: NaiveDateTime) -> String {
+    format!("{RULES}\n\nTu personaje. Cambia cómo hablas, no quién responde:\n{personality}\n\n{}", today(now))
+}
+
+fn today(now: NaiveDateTime) -> String {
+    const DAYS: [&str; 7] = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
+    const MONTHS: [&str; 12] = [
+        "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
+        "noviembre", "diciembre",
+    ];
+    format!(
+        "Hoy es {} {} de {} de {}. Son las {}:{:02}.",
+        DAYS[now.weekday().num_days_from_monday() as usize],
+        now.day(),
+        MONTHS[now.month0() as usize],
+        now.year(),
+        now.hour(),
+        now.minute()
+    )
+}
+
+fn tools() -> Value {
+    json!([{
+        "type": "function",
+        "function": {
+            "name": DELEGATE,
+            "description": "Pasa la pregunta a Claude, un modelo mucho más capaz, con acceso a internet y a los archivos del usuario.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "pregunta": {
+                        "type": "string",
+                        "description": "Lo que pide el usuario, completo y entendible sin el resto de la conversación."
+                    }
+                },
+                "required": ["pregunta"]
+            }
+        }
+    }])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::NaiveDate;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::time::Duration;
+
+    /// Un Ollama de mentira que da estas respuestas, una por pregunta, y devuelve lo que le piden.
+    fn fake(replies: &'static [&'static str]) -> (Mind, std::thread::JoinHandle<Vec<Value>>) {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", server.local_addr().unwrap());
+        let requests = std::thread::spawn(move || {
+            replies
+                .iter()
+                .map(|reply| {
+                    let (mut client, _) = server.accept().unwrap();
+                    let (mut data, mut buffer) = (Vec::new(), [0; 4096]);
+                    let body = loop {
+                        let n = client.read(&mut buffer).unwrap();
+                        data.extend(&buffer[..n]);
+                        let Some(head) = data.windows(4).position(|w| w == b"\r\n\r\n") else { continue };
+                        if let Ok(json) = serde_json::from_slice::<Value>(&data[head + 4..]) {
+                            break json;
+                        }
+                    };
+                    let _ = write!(client, "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{reply}", reply.len());
+                    body
+                })
+                .collect()
+        });
+        (Mind::new(Ollama::new(&url, "x", Duration::from_secs(60)), "Eres frío."), requests)
+    }
+
+    const TWO: &str = "{\"message\":{\"content\":\"Uno. Dos\"}}\n{\"message\":{\"content\":\" y medio.\"},\"done\":true}\n";
+    const CLAUDE: &str = "{\"message\":{\"tool_calls\":[{\"function\":{\"name\":\"preguntar_a_claude\",\"arguments\":{\"pregunta\":\"¿Lloverá en Madrid?\"}}}]},\"done\":true}\n";
+
+    #[test]
+    fn contesta_por_frases_y_recuerda() {
+        let (mut mind, requests) = fake(&[TWO, CLAUDE]);
+        let mut heard = Vec::new();
+        let first = mind.ask("Cuenta", |p| {
+            heard.push(p.to_string());
+            ControlFlow::Continue(())
+        });
+        assert_eq!(first.unwrap(), Outcome::Answered);
+        assert_eq!(heard, ["Uno.", "Dos y medio."]);
+        let second = mind.ask("¿Y lloverá?", |_| panic!("no hay nada que decir"));
+        assert_eq!(second.unwrap(), Outcome::AskClaude("¿Lloverá en Madrid?".into()));
+
+        let sent = &requests.join().unwrap()[1]["messages"];
+        assert!(sent[0]["content"].as_str().unwrap().contains("Eres frío."));
+        let rest: Vec<&str> = sent.as_array().unwrap()[1..].iter().map(|m| m["content"].as_str().unwrap()).collect();
+        assert_eq!(rest, ["Cuenta", "Uno. Dos y medio.", "¿Y lloverá?"]);
+    }
+
+    #[test]
+    fn nombrar_a_claude_basta() {
+        const SPOKEN: &str = "{\"message\":{\"content\":\"Eso es cosa de Claude.\"},\"done\":true}\n";
+        let (mut mind, _requests) = fake(&[SPOKEN]);
+        let go = |_: &str| ControlFlow::Continue(());
+        assert_eq!(mind.ask("Haz las tablas", go).unwrap(), Outcome::AskClaude("Haz las tablas".into()));
+        // Sin llamar al modelo: el de mentira solo contesta una vez.
+        let asked = "Que me ayude Claude con esto";
+        assert_eq!(mind.ask(asked, go).unwrap(), Outcome::AskClaude(asked.into()));
+    }
+
+    #[test]
+    fn se_calla_si_le_cortan_y_recuerda_solo_lo_dicho() {
+        let (mut mind, _requests) = fake(&[TWO]);
+        assert_eq!(mind.ask("Cuenta", |_| ControlFlow::Break(())).unwrap(), Outcome::Interrupted);
+        assert_eq!(mind.memory[1].content, "Uno.");
+    }
+
+    #[test]
+    fn olvida_lo_mas_antiguo() {
+        let mut mind = Mind::new(Ollama::new("", "", Duration::ZERO), "");
+        (0..30).for_each(|i| mind.remember(&i.to_string(), "ok"));
+        assert_eq!(mind.memory.len(), MEMORY);
+        assert_eq!(mind.memory[0].content, "20");
+    }
+
+    #[test]
+    fn sabe_que_dia_es() {
+        let now = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap().and_hms_opt(9, 5, 0).unwrap();
+        assert_eq!(today(now), "Hoy es lunes 21 de diciembre de 2026. Son las 9:05.");
+    }
+}

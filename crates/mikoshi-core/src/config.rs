@@ -16,8 +16,26 @@ pub struct Config {
     pub conversation: Conversation,
     #[serde(default)]
     pub whisper: Hints,
+    #[serde(rename = "cerebro", default)]
+    pub brain: Brain,
     #[serde(rename = "pronunciacion", default)]
     pub pronunciation: BTreeMap<String, String>,
+}
+
+/// El modelo local, servido por Ollama.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Brain {
+    #[serde(rename = "modelo")]
+    pub model: String,
+    #[serde(rename = "ollama")]
+    pub url: String,
+}
+
+impl Default for Brain {
+    fn default() -> Self {
+        Self { model: "qwen3.5:4b".into(), url: "http://127.0.0.1:11434".into() }
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]

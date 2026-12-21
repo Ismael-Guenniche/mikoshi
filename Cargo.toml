@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/mikoshi-core", "crates/mikoshi-audio", "crates/mikoshi-voz"]
+members = ["crates/mikoshi-core", "crates/mikoshi-audio", "crates/mikoshi-voz", "crates/mikoshi-cerebro"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,6 +10,7 @@ license = "MIT"
 
 [workspace.dependencies]
 anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 cpal = "0.18"
 hound = "3.5"
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "copy-dylibs", "tls-native", "api-24"] }
@@ -20,9 +21,12 @@ rustpotter = { version = "3.0.2", default-features = false }
 clap = { version = "4", features = ["derive"] }
 ctrlc = "3"
 sonora = "0.3"
+# Solo habla con Ollama, en este PC: sin TLS
+ureq = { version = "3", default-features = false }
 whisper-rs = "0.16.0"
 windows = { version = "0.62.2", features = ["Media_Core", "Media_SpeechSynthesis", "Storage_Streams", "Foundation_Collections"] }
 mikoshi-audio = { path = "crates/mikoshi-audio" }
+mikoshi-cerebro = { path = "crates/mikoshi-cerebro" }
 mikoshi-voz = { path = "crates/mikoshi-voz" }
 
 [profile.release]

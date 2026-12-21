@@ -3,14 +3,14 @@
 Proyecto personal de Ismael (1º DAW). Asistente de voz 24/7 para Windows. Antes se llamaba Ultron. Lee `docs/PLAN.md` antes de empezar.
 
 ## Identidad
-- Mikoshi es la cámara de IAs: cada modelo (Whisper, Piper, LLM local, Gemini, Claude Code) es un "alma" que despierta cuando la necesita.
+- Mikoshi es la cámara de IAs: cada modelo (Whisper, Piper, LLM local, Claude Code) es un "alma" que despierta cuando la necesita.
 - Personalidad fría y precisa, frases cortas. Se aplica a los textos de consola y a lo que diga en voz alta. Nada de "¿qué necesitas?" ni entusiasmo falso. Sus frases están en `config/personajes.toml`.
 - Hay más personajes (Johnny), cada uno con sus wake words, voz, frases y personalidad en `config/personajes.toml`. La frialdad es de Mikoshi: a los demás se les aplica la suya. Nada de diálogos copiados del juego.
 - Las voces privadas van en `modelos/privado/` y no se suben nunca.
 
 ## Reglas
 - Responde y comenta en español.
-- Todo gratis: nada de APIs de pago. Claude se usa vía `claude -p`; Gemini vía Gemini CLI con cuenta personal.
+- Todo gratis: nada de APIs de pago. Claude se usa vía `claude -p`, con la suscripción, y se avisa antes de gastar cuota. Gemini CLI ya no es gratis (desde el 18-06-2026): no se usa. Su sustituto, Antigravity CLI, más adelante.
 - El núcleo es Rust (workspace en `crates/`). Lo que solo exista en Python va en `services/` y se comunica por WebSocket en localhost.
 - El proceso residente tiene que ser ligero: nada de cargar modelos pesados hasta que salte el wake word.
 - No instales programas, modelos ni dependencias de sistema sin preguntar. Añadir crates al Cargo.toml sí está permitido.

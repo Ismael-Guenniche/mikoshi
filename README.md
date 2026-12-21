@@ -2,7 +2,7 @@
 
 La cámara de IAs: cada modelo es un "alma" que Mikoshi despierta cuando la necesita y que vuelve a dormir después.
 
-Asistente de voz 24/7 para Windows, tipo Alexa, que orquesta IAs locales y en la nube (gratis): LLM local con Ollama, Gemini CLI y Claude Code.
+Asistente de voz 24/7 para Windows, tipo Alexa, que orquesta IAs locales y en la nube (gratis): LLM local con Ollama, Claude Code y, más adelante, Antigravity.
 
 Núcleo en **Rust** (ligero y siempre encendido) + servicios en **Python** para lo pesado.
 
@@ -11,7 +11,7 @@ Núcleo en **Rust** (ligero y siempre encendido) + servicios en **Python** para 
 - [x] Fase 0: workspace de Cargo
 - [x] Fase 1: captura de micro + wake word "Mikoshi" (rustpotter)
 - [x] Fase 2: conversación en tiempo real (Whisper + Piper + voz robótica) — falta probarla con voz real
-- [ ] Fase 3: router híbrido (Ollama → Gemini CLI / Claude Code CLI)
+- [ ] Fase 3: router híbrido (Ollama → Claude Code CLI) — hecho el texto (`mikoshi preguntar`); falta Claude y la voz
 - [ ] Fase 4: herramientas y permisos
 - [ ] Fase 5: interfaz Tauri (bandeja, burbuja, panel)
 - [ ] Fase 6: doblaje IA, recordatorios, Aules
@@ -71,7 +71,7 @@ cargo build --release
 ### Conversación
 
 Dilo todo de un tirón: "Mikoshi, ¿qué tiempo hará en un rato?". Suena un bip y te contesta; no se pierde nada mientras carga.
-Si dices solo "Mikoshi" y te callas 1 s, saluda y espera. De momento repite lo que oye: el cerebro llega en la Fase 3.
+Si dices solo "Mikoshi" y te callas 1 s, saluda y espera. De momento repite lo que oye: el cerebro ya contesta por escrito, pero aún no está conectado a la voz.
 El silencio que cierra la conversación, la espera del saludo y las palabras de salida están en `config/mikoshi.toml`.
 
 - `mikoshi escuchar -d` muestra tiempos y latencias.
@@ -85,9 +85,19 @@ Con `interrupcion = "nombre"` en `config/mikoshi.toml`, mientras habla solo se c
 
 Si Whisper escribe mal un nombre, añádelo a `vocabulario` en `config/mikoshi.toml`.
 
+### Cerebro (por escrito)
+
+Necesita Ollama en marcha con el modelo de `[cerebro]` en `config/mikoshi.toml` (`qwen3.5:4b`). La primera pregunta tarda: carga el modelo.
+
+- `mikoshi preguntar "¿Cuál es la capital de Francia?"` contesta una vez.
+- `mikoshi preguntar -p johnny` conversa: una pregunta por línea, y recuerda lo anterior. Línea vacía para salir.
+
+El modelo local contesta lo fácil y dice qué le toca a Claude, que aún no está conectado. Con las cuentas falla a menudo.
+La batería del router está en `crates/mikoshi-core/pruebas/router.toml`: `cargo test --release -p mikoshi-core reparte -- --ignored --nocapture`.
+
 ### Personajes
 
-Están en `config/personajes.toml`: nombre, wake words, umbral, voz (Piper + preset robótico), saludos, despedidas y personalidad (para la Fase 3).
+Están en `config/personajes.toml`: nombre, wake words, umbral, voz (Piper + preset robótico), saludos, despedidas y personalidad (las instrucciones para el modelo de lenguaje).
 
 - **Mikoshi** ("Mikoshi", "oye Mikoshi", "ey Mikoshi"): frío y preciso.
 - **Johnny** ("Johnny", "oye Johnny", "ey Johnny", "Silverhand", "Johnny Silverhand"): rockero, sarcástico y anticorporaciones.
@@ -123,6 +133,7 @@ Si lee mal una palabra, añádela a `[pronunciacion]` en `config/mikoshi.toml`.
 crates/
   mikoshi-audio/   micro (cpal), grabación, wake word (rustpotter)
   mikoshi-voz/     oído (cancelación de eco, Silero VAD, Whisper), voz (Piper), filtro robótico y reproducción
+  mikoshi-cerebro/ cliente de Ollama, router y personalidad: texto que entra, frases que salen
   mikoshi-core/    binario `mikoshi`: proceso residente y proceso de conversación
 config/           ajustes (mikoshi.toml), personajes (personajes.toml) y presets de voz (robot.toml)
 services/         servicios Python (fases siguientes)

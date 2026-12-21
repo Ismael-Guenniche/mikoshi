@@ -1,4 +1,23 @@
-# Plan Fase 3 — El router (pendiente de tu ok)
+# Plan Fase 3 — El router
+
+**Estado:** hechos los pasos 1 a 3 (texto, sin voz). Los pasos 4 a 8 esperan a que Ismael pruebe el eco con sus cascos.
+
+## Decidido por Ismael
+- P1 D: local y Claude; Antigravity, más adelante.
+- P2 A: `qwen3.5:4b`.
+- P3 A: una sola llamada, contesta o delega.
+- P4 A: el modelo, cargado mientras dure la conversación (15 min).
+- P5 C: el router decide, pero avisa antes de gastar cuota de Claude.
+- P6 B: resumen por voz y texto completo en consola.
+- P7 C: silencio de fin de frase configurable.
+- P8 A: sin memoria entre conversaciones.
+
+## Resultado del router
+Batería de 40 preguntas (`crates/mikoshi-core/pruebas/router.toml`), dos vueltas por personaje: **39 y 40 de 40, los dos**. El prompt se ajustó con esas mismas preguntas, así que con otras saldrá algo peor.
+- Con el modelo cargado, la primera frase sale en 0,2-0,9 s. Cargarlo en frío tardó casi 2 min la primera vez.
+- Ocupa 3,1 GB de VRAM.
+- Si nombras a Claude, va a Claude sin preguntar al modelo. Si el modelo dice "pregúntale a Claude" sin usar la herramienta, también cuenta.
+- La batería mide el reparto, no si la respuesta es cierta. **Falla cuentas**: 15 % de 80 = "ocho", 12 × 12 = "ciento veinticuatro", y los días que faltan para Navidad.
 
 Mikoshi deja de repetir y empieza a pensar: un modelo local decide quién contesta y despierta a esa alma.
 
@@ -7,7 +26,7 @@ Mikoshi deja de repetir y empieza a pensar: un modelo local decide quién contes
 - Su sustituto es **Antigravity CLI** (`agy`). Con cuenta gratis da una cuota semanal, sin cifra publicada ([planes](https://antigravity.google/docs/plans)).
 - Tiene modo sin interfaz: `agy -p "..." --output-format json` ([docs](https://antigravity.google/docs/cli/headless)).
 - Riesgo: hay informes de que `agy -p` se cuelga en Windows si no hay terminal ([issue 318](https://github.com/google-antigravity/antigravity-cli/issues/318)). Habría que probarlo antes que nada.
-- `CLAUDE.md` y `docs/PLAN.md` aún dicen Gemini CLI. No los he tocado: depende de P1.
+- `CLAUDE.md` y `docs/PLAN.md` ya están corregidos.
 
 ## Lo que ya tienes
 - Ollama 0.40.22 con `qwen3.5:4b` (3,3 GB) y `qwen3.5:9b` (6,6 GB). Claude Code 2.1.353. Ni Gemini CLI ni Antigravity CLI.
@@ -39,7 +58,7 @@ Es una muestra pequeña: el paso 2 la amplía.
 Hoy: ~1,04 s (600 ms de silencio de fin de frase + ~300 de Whisper + ~110 de Piper).
 Local: +600 ms de router y +300-500 de primera frase ≈ **2 s**, justo en el límite del objetivo. Dos formas de bajarlo: que el router conteste él mismo si es fácil (P3) o recortar el silencio (P7).
 
-## Dudas (tipo test)
+## Dudas (tipo test), ya contestadas
 P1. Alma de Google: A) Antigravity CLI con cuenta gratis (hay que instalarla) B) API de Gemini con clave gratuita (contradice tu regla de "nada de APIs", aunque no cobra) C) sin Google: solo local y Claude D) dejarlo para después y empezar con local y Claude (recomendada).
 P2. Modelo local: A) `qwen3.5:4b` (recomendada) B) `qwen3.5:9b` (mejor, más lento y 6,6 GB) C) 4b de router y 9b para contestar.
 P3. Router y respuesta local: A) en una sola llamada: o contesta o delega (más rápido, recomendada) B) dos llamadas separadas (más fácil de medir).
