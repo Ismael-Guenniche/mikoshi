@@ -9,6 +9,23 @@ pub struct Audio {
 }
 
 impl Audio {
+    /// Bip corto y discreto, con los bordes suavizados para que no haga clic.
+    pub fn beep() -> Self {
+        const RATE: usize = 48_000;
+        const LEN: usize = RATE * 90 / 1000;
+        const FADE: f32 = RATE as f32 * 0.01;
+        let samples = (0..LEN)
+            .map(|i| {
+                let edge = (i.min(LEN - 1 - i) as f32 / FADE).min(1.0);
+                0.15 * edge * (std::f32::consts::TAU * 880.0 * i as f32 / RATE as f32).sin()
+            })
+            .collect();
+        Self {
+            samples,
+            sample_rate: RATE as u32,
+        }
+    }
+
     /// Lee un WAV y mezcla sus canales a mono.
     pub fn read_wav(input: impl Read) -> Result<Self> {
         let mut reader = hound::WavReader::new(input)?;

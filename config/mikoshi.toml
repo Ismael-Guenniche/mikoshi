@@ -20,6 +20,8 @@ despedida = [
 [conversacion]
 # Segundos de silencio que cierran la conversación
 silencio_s = 12
+# Segundos callado después de "Mikoshi" para que salude. Si sigues hablando no saluda: hace un bip y te atiende
+saludo_s = 1.0
 # Frases que la cierran al momento. Tienen que ser la frase entera, solas o combinadas, con o sin "Mikoshi"
 palabras_salida = ["para", "vale", "gracias", "muchas gracias", "eso es todo", "nada más", "adiós", "desconecta"]
 # Minutos sin conversar para descargar Whisper y Piper de la memoria

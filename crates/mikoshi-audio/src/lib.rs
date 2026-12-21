@@ -4,4 +4,4 @@ pub mod wake;
 
 pub use mic::{best_available, list_input_devices, parse_priority, Mic, DEFAULT_PRIORITY};
 pub use recorder::record_samples;
-pub use wake::{build_wakeword, WakeDetector, WakeEvent};
+pub use wake::{build_wakeword, WakeDetector, WakeEvent, SAMPLE_MARGIN_MS};

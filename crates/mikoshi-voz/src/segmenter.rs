@@ -32,6 +32,8 @@ pub struct Segmenter {
     speaking: bool,
     run: usize,
     silence: usize,
+    /// Trozos con voz de la frase en curso o, si ya ha acabado, de la última.
+    voiced: usize,
 }
 
 impl Segmenter {
@@ -44,11 +46,17 @@ impl Segmenter {
             speaking: false,
             run: 0,
             silence: 0,
+            voiced: 0,
         }
     }
 
     pub fn is_speaking(&self) -> bool {
         self.speaking
+    }
+
+    /// Voz que lleva la frase en curso, sin contar el silencio del final.
+    pub fn voiced_ms(&self) -> usize {
+        self.voiced * VAD_FRAME * 1000 / HEARING_RATE as usize
     }
 
     /// Lo que se lleva oído de la frase en curso.
@@ -71,6 +79,7 @@ impl Segmenter {
                 return None;
             }
             self.speaking = true;
+            self.voiced = self.run;
             self.run = 0;
             self.silence = 0;
             self.speech = self.recent.drain(..).flatten().collect();
@@ -78,6 +87,7 @@ impl Segmenter {
         }
 
         self.speech.extend_from_slice(frame);
+        self.voiced += usize::from(probability >= START_THRESHOLD);
         self.silence = if probability < END_THRESHOLD { self.silence + 1 } else { 0 };
         if self.silence < self.end_frames && self.speech.len() < MAX_FRAMES * VAD_FRAME {
             return None;
@@ -105,6 +115,7 @@ mod tests {
             panic!("debía terminar una vez: {}", end.len());
         };
         assert_eq!(audio.len(), (PRE_ROLL + 30 + 16) * VAD_FRAME);
+        assert_eq!(s.voiced_ms(), 30 * 32);
         assert!(!s.is_speaking());
     }
 

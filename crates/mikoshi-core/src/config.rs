@@ -34,6 +34,8 @@ pub struct Phrases {
 pub struct Conversation {
     #[serde(rename = "silencio_s")]
     silence_s: f32,
+    #[serde(rename = "saludo_s")]
+    greet_s: f32,
     #[serde(rename = "palabras_salida")]
     pub exit_words: Vec<String>,
     #[serde(rename = "descarga_min")]
@@ -43,6 +45,10 @@ pub struct Conversation {
 impl Conversation {
     pub fn silence(&self) -> Duration {
         Duration::from_secs_f32(self.silence_s)
+    }
+
+    pub fn greet_after(&self) -> Duration {
+        Duration::from_secs_f32(self.greet_s)
     }
 
     pub fn sleep_after(&self) -> Duration {
@@ -80,6 +86,10 @@ impl Config {
         ensure!(
             (1.0..=3600.0).contains(&conversation.silence_s),
             "`silencio_s` debe estar entre 1 y 3600"
+        );
+        ensure!(
+            (0.2..=5.0).contains(&conversation.greet_s),
+            "`saludo_s` debe estar entre 0.2 y 5"
         );
         ensure!(
             (0.05..=1440.0).contains(&conversation.sleep_min),

@@ -6,6 +6,9 @@ use std::time::Duration;
 
 pub const DEFAULT_PRIORITY: &[&str] = &["solocast", "lightspeed - wireless", "lightspeed - usb"];
 
+/// Trozos en espera (unos 5 s): no se pierde nada mientras se abre el proceso de conversación.
+const QUEUE: usize = 512;
+
 pub struct Mic {
     _stream: Stream,
     pub sample_rate: u32,
@@ -65,7 +68,7 @@ impl Mic {
         let format = supported.sample_format();
         let config: StreamConfig = supported.config();
         let sample_rate = config.sample_rate;
-        let (tx, rx) = mpsc::sync_channel::<Vec<f32>>(64);
+        let (tx, rx) = mpsc::sync_channel::<Vec<f32>>(QUEUE);
 
         let stream = match format {
             SampleFormat::F32 => build::<f32>(&device, &config, tx)?,

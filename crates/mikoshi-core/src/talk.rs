@@ -5,7 +5,7 @@ use crate::souls::{Event, Souls};
 use crate::voice::Voice;
 use crate::{clock, exit_words, END_SILENCE_MS, VAD_MODEL};
 use anyhow::Result;
-use mikoshi_voz::{Player, SpeechEvent, HEARING_RATE};
+use mikoshi_voz::{Audio, Player, SpeechEvent, HEARING_RATE};
 use std::io::{self, Write};
 use std::path::Path;
 use std::sync::mpsc::{channel, RecvTimeoutError};
@@ -13,10 +13,29 @@ use std::time::{Duration, Instant};
 
 /// Cada cuánto se atienden los avisos de las almas aunque no llegue audio.
 const TICK: Duration = Duration::from_millis(20);
+/// Voz necesaria tras el wake word para creer que sigue hablando. Menos es la cola de la
+/// propia palabra, y con eso Whisper se inventa frases.
+const MIN_FOLLOW_UP_MS: usize = 250;
+
+/// Recién dicho "Mikoshi": aún no se sabe si sigue hablando o espera el saludo.
+struct Opening {
+    phrase: String,
+    id: u64,
+    /// El saludo, listo para sonar.
+    greeting: Vec<Audio>,
+    /// No queda nada del saludo por sintetizar.
+    ready: bool,
+    /// Audio oído desde el final de la palabra. Se cuenta en audio y no en reloj:
+    /// lo de mientras se abría el proceso llega de golpe.
+    waited: Duration,
+}
 
 /// Conversación abierta. Al cerrarse se suelta la salida de audio.
 struct Talk {
     player: Player,
+    opening: Option<Opening>,
+    /// Ha sonado el bip y todavía no se le ha contestado nada.
+    unanswered: bool,
     /// Respuesta que aún se está sintetizando.
     synthesizing: Option<u64>,
     /// Frases enviadas a Whisper sin contestar.
@@ -126,7 +145,41 @@ impl Assistant {
                 SpeechEvent::Ended(speech) => self.on_speech_end(speech),
             }
         }
+        self.check_opening(Duration::from_secs_f64(samples.len() as f64 / self.sample_rate as f64));
         Ok(())
+    }
+
+    /// Tras el wake word: si sigue hablando, un bip; si se calla, el saludo.
+    fn check_opening(&mut self, heard: Duration) {
+        let Some(talk) = &mut self.talk else { return };
+        let Some(opening) = &mut talk.opening else { return };
+        let follows = self
+            .hearing
+            .as_ref()
+            .is_some_and(|h| h.segmenter.is_speaking() && h.segmenter.voiced_ms() >= MIN_FOLLOW_UP_MS);
+        if follows {
+            // Lo ha dicho de un tirón: sobra el saludo.
+            talk.opening = None;
+            talk.unanswered = true;
+            talk.player.play(&Audio::beep());
+            self.souls.hush();
+            self.debug("sigue hablando: bip");
+            return;
+        }
+        opening.waited += heard;
+        if opening.waited < self.config.conversation.greet_after() {
+            return;
+        }
+        let Some(opening) = talk.opening.take() else { return };
+        for audio in &opening.greeting {
+            talk.player.play(audio);
+        }
+        if !opening.ready {
+            talk.synthesizing = Some(opening.id);
+        }
+        talk.last_activity = Instant::now();
+        eprintln!("Mikoshi: {}", opening.phrase);
+        self.debug("se ha callado: saludo");
     }
 
     fn open_ears(&mut self) -> Result<()> {
@@ -143,20 +196,27 @@ impl Assistant {
     fn open_talk(&mut self) -> Result<()> {
         let start = Instant::now();
         let phrase = pick(&self.config.phrases.wake, Some(&self.last_wake)).to_string();
-        // Primero la frase: si está en caché suena antes de que cargue ningún modelo.
+        // Primero el saludo: si está en caché se prepara antes de que cargue ningún modelo.
         let id = self.souls.say(&phrase);
         self.souls.wake();
         self.open_ears()?;
         self.talk = Some(Talk {
             player: Player::open_priority(&self.output)?,
-            synthesizing: Some(id),
+            opening: Some(Opening {
+                phrase: phrase.clone(),
+                id,
+                greeting: Vec::new(),
+                ready: false,
+                waited: Duration::ZERO,
+            }),
+            unanswered: false,
+            synthesizing: None,
             transcribing: 0,
             heard: String::new(),
             closing: false,
             last_activity: Instant::now(),
             speech_end: None,
         });
-        eprintln!("Mikoshi: {phrase}");
         self.debug(format!("conversación abierta en {} ms", start.elapsed().as_millis()));
         self.last_wake = phrase;
         Ok(())
@@ -178,7 +238,11 @@ impl Assistant {
 
     fn on_speech_end(&mut self, speech: Vec<f32>) {
         self.debug(format!("fin de frase ({:.1} s)", speech.len() as f32 / HEARING_RATE as f32));
+        let voiced = self.hearing.as_ref().map_or(0, |h| h.segmenter.voiced_ms());
         let Some(talk) = &mut self.talk else { return };
+        if talk.opening.is_some() && voiced < MIN_FOLLOW_UP_MS {
+            return;
+        }
         let now = Instant::now();
         talk.last_activity = now;
         talk.speech_end = now.checked_sub(Duration::from_millis(END_SILENCE_MS as u64));
@@ -199,6 +263,10 @@ impl Assistant {
                     return;
                 }
                 let Some(talk) = &mut self.talk else { return };
+                if let Some(opening) = &mut talk.opening {
+                    opening.greeting.push(audio);
+                    return;
+                }
                 talk.player.play(&audio);
                 match talk.speech_end.take() {
                     Some(end) => self.debug(format!("LATENCIA fin de frase → voz: {} ms", end.elapsed().as_millis())),
@@ -206,6 +274,10 @@ impl Assistant {
                 }
             }
             Event::Said { id } => {
+                let opening = self.talk.as_mut().and_then(|t| t.opening.as_mut());
+                if let Some(opening) = opening.filter(|o| o.id == id) {
+                    opening.ready = true;
+                }
                 if let Some(talk) = self.talk.as_mut().filter(|t| t.synthesizing == Some(id)) {
                     talk.synthesizing = None;
                 }
@@ -229,10 +301,14 @@ impl Assistant {
             return;
         }
         let heard = std::mem::take(&mut talk.heard);
-        if exit_words::is_only_name(&heard) {
-            return;
-        }
-        let reply = if exit_words::matches(&heard, &self.config.conversation.exit_words) {
+        let unanswered = std::mem::take(&mut talk.unanswered);
+        let reply = if exit_words::is_only_name(&heard) {
+            if !unanswered {
+                return;
+            }
+            // Lo que parecía una frase no lo era: queda pendiente el saludo.
+            self.last_wake.clone()
+        } else if exit_words::matches(&heard, &self.config.conversation.exit_words) {
             talk.closing = true;
             let phrase = pick(&self.config.phrases.farewell, Some(&self.last_farewell)).to_string();
             self.last_farewell = phrase.clone();

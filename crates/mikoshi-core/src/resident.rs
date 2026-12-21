@@ -4,7 +4,7 @@
 
 use crate::link::{Message, CLOSED};
 use crate::source::{Heard, Source};
-use crate::clock;
+use crate::{clock, recall::Recall};
 use anyhow::{Context, Result};
 use mikoshi_audio::WakeDetector;
 use std::io::Read;
@@ -79,6 +79,8 @@ pub struct Resident {
     options: Options,
     source: Source,
     detector: WakeDetector,
+    /// Lo último que ha oído el micro, para no perder lo que sigue a "Mikoshi".
+    recall: Recall,
     chamber: Option<Chamber>,
 }
 
@@ -87,6 +89,7 @@ impl Resident {
         let detector = WakeDetector::new(&options.wake_model, source.sample_rate(), options.threshold)
             .context("Falta el modelo de wake word. Ejecuta `mikoshi grabar` y `mikoshi entrenar`")?;
         Ok(Self {
+            recall: Recall::new(source.sample_rate()),
             options,
             source,
             detector,
@@ -117,6 +120,7 @@ impl Resident {
                 Heard::Switched => {
                     let rate = self.source.sample_rate();
                     self.detector = WakeDetector::new(&self.options.wake_model, rate, self.options.threshold)?;
+                    self.recall = Recall::new(rate);
                     self.tell(Message::Rate(rate));
                 }
             }
@@ -133,10 +137,16 @@ impl Resident {
             self.tell(Message::Samples(samples));
             return Ok(());
         }
+        self.recall.push(&samples);
         let Some(event) = self.detector.feed(&samples) else {
             return Ok(());
         };
         println!("🔴 {} (score {:.2})", event.name.to_uppercase(), event.score);
+        let after_word = self.recall.take_last(event.since_end);
+        if self.options.debug {
+            let ms = after_word.len() as u64 * 1000 / self.source.sample_rate() as u64;
+            println!("   [{}] detectado {ms} ms después de la palabra", clock());
+        }
         // Puede haberse dormido justo ahora: en ese caso se abre otra.
         if self.chamber.is_some() && !self.tell(Message::Wake) {
             self.chamber = None;
@@ -148,6 +158,7 @@ impl Resident {
         if let Some(chamber) = &self.chamber {
             chamber.talking.store(true, Ordering::SeqCst);
         }
+        self.tell(Message::Samples(after_word));
         Ok(())
     }
 

@@ -2,11 +2,13 @@ mod config;
 mod exit_words;
 mod hearing;
 mod link;
+mod recall;
 mod resident;
 mod souls;
 mod source;
 mod talk;
 mod transcribe;
+mod trim;
 mod voice;
 
 use anyhow::{Context, Result};
@@ -261,7 +263,7 @@ fn reproducir(audio: &Audio, salida: Option<&str>) -> Result<()> {
 fn grabar(n: usize, segundos: f32, micro: Option<&str>) -> Result<()> {
     println!("{n} grabaciones de \"Mikoshi\", {segundos} s cada una.");
     println!("Varía el tono y la distancia. Deja silencio antes y después.\n");
-    let paths = record_samples(micro, &PathBuf::from(SAMPLES_DIR), n, segundos, |i| {
+    let paths = record_samples(micro, &PathBuf::from(SAMPLES_DIR), "mikoshi", n, segundos, |i| {
         print!("[{i}/{n}] ENTER y di \"Mikoshi\"... ");
         io::stdout().flush().ok();
         let mut s = String::new();
@@ -280,14 +282,26 @@ fn entrenar(temporal: bool) -> Result<()> {
     } else {
         (SAMPLES_DIR, MODEL_PATH)
     };
-    let mut samples: Vec<String> = std::fs::read_dir(dir)
+    let trimmed = Path::new(dir).join("recortadas");
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
         .context("Faltan las muestras. Ejecuta antes `mikoshi grabar`")?
         .filter_map(|e| e.ok())
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("wav")))
-        .map(|p| p.to_string_lossy().into_owned())
         .collect();
-    samples.sort();
+    paths.sort();
+    std::fs::create_dir_all(&trimmed)?;
+    let mut samples = Vec::new();
+    for path in paths {
+        let Some(audio) = trim::trim_to_voice(&Audio::load_wav(&path)?)? else {
+            println!("⚠️  {}: no se oye voz. La salto.", path.display());
+            continue;
+        };
+        let out = trimmed.join(path.file_name().context("Muestra sin nombre")?);
+        audio.save_wav(&out)?;
+        println!("  {}: {:.2} s", path.display(), audio.samples.len() as f32 / audio.sample_rate as f32);
+        samples.push(out.to_string_lossy().into_owned());
+    }
     println!("Entrenando con {} muestras...", samples.len());
     let path = PathBuf::from(out);
     std::fs::create_dir_all(path.parent().unwrap())?;
@@ -306,29 +320,17 @@ fn generar_muestras() -> Result<()> {
             .with_pronunciation(&config.pronunciation)
             .with_speed(speed);
         for preset in [None, Some("suave"), Some("media")] {
-            let mut audio = tts.synthesize("Mikoshi.")?;
-            if let Some(name) = preset {
-                audio = robotize(&audio, presets.preset(Some(name))?);
+            for (name, text) in [("", "Mikoshi."), ("coma_", "Mikoshi,")] {
+                let mut audio = tts.synthesize(text)?;
+                if let Some(preset) = preset {
+                    audio = robotize(&audio, presets.preset(Some(preset))?);
+                }
+                let name = format!("{name}{}_{:03}.wav", preset.unwrap_or("normal"), (speed * 100.0) as u32);
+                audio.save_wav(&Path::new(TEMP_SAMPLES_DIR).join(name))?;
             }
-            recortar_silencio(&mut audio);
-            let name = format!("{}_{:03}.wav", preset.unwrap_or("normal"), (speed * 100.0) as u32);
-            audio.save_wav(&Path::new(TEMP_SAMPLES_DIR).join(name))?;
         }
     }
     Ok(())
-}
-
-/// Quita el silencio de los extremos dejando 50 ms de margen.
-fn recortar_silencio(audio: &mut Audio) {
-    let loud = |s: &f32| s.abs() > 0.02;
-    let (Some(first), Some(last)) =
-        (audio.samples.iter().position(loud), audio.samples.iter().rposition(loud))
-    else {
-        return;
-    };
-    let margin = audio.sample_rate as usize / 20;
-    let end = (last + margin).min(audio.samples.len());
-    audio.samples = audio.samples[first.saturating_sub(margin)..end].to_vec();
 }
 
 fn probar(wav: &Path, umbral: f32, modelo: Option<&Path>) -> Result<()> {
@@ -352,7 +354,8 @@ fn probar(wav: &Path, umbral: f32, modelo: Option<&Path>) -> Result<()> {
     for (i, chunk) in mono.chunks(step).enumerate() {
         if let Some(ev) = detector.feed(chunk) {
             hits += 1;
-            println!("🔴 {} en {:.2} s (score {:.2})", ev.name, i as f32 * 0.01, ev.score);
+            let end = i as f32 * 0.01 - ev.since_end as f32 / spec.sample_rate as f32;
+            println!("🔴 {} en {:.2} s (score {:.2}, la palabra acaba en {end:.2} s)", ev.name, i as f32 * 0.01, ev.score);
         }
     }
     println!("Detecciones: {hits}");

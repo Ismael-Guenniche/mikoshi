@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 pub fn record_samples(
     mic_filter: Option<&str>,
     out_dir: &Path,
+    prefix: &str,
     count: usize,
     seconds: f32,
     mut before_each: impl FnMut(usize),
@@ -28,7 +29,7 @@ pub fn record_samples(
         }
         buf.truncate(target);
 
-        let path = out_dir.join(format!("mikoshi_{:02}.wav", i + 1));
+        let path = out_dir.join(format!("{prefix}_{:02}.wav", i + 1));
         let spec = hound::WavSpec {
             channels: 1,
             sample_rate: mic.sample_rate,
