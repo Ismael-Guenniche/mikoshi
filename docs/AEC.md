@@ -24,16 +24,17 @@ Seis casos sin conexión, con la voz de Mikoshi y la de Johnny pasadas por una h
 - **`interrupcion = "nombre"`** en `config/mikoshi.toml`: mientras habla solo se calla si oye el wake word del personaje activo.
 
 ## Resultado con la conversación entera
-Micro simulado, `--eco cascos` y `--eco altavoces`, con los dos personajes. Hubo un juego abierto todo el rato, así que las latencias son peores de lo normal.
+Micro simulado, `--eco cascos` y `--eco altavoces`, con los dos personajes. Sin juego abierto, salvo donde se dice.
 
-- **Autointerrupciones en una conversación de 42 s sin que nadie le corte.** Antes: 4 por conversación con cascos y 9 con altavoces, con las mismas frases inventadas que veías ("¿Quieres?"). Ahora: 0 en las 4.
-- **Interrumpirle hablando.** Cascos: 2 de 2, a los 0,46 y 0,68 s. Altavoces: 1 de 2 mientras hablaba, a los 0,77 s; en la otra te oyó, pero sin callarse antes.
-- **`interrupcion = "nombre"`.** 3 de 4. Falló Johnny con altavoces.
+- **Autointerrupciones en una conversación de 42 s sin que nadie le corte.** Antes (con un juego abierto): 4 por conversación con cascos y 9 con altavoces, con las mismas frases inventadas que veías ("¿Quieres?"). Ahora: 0 en las 4, con juego y sin él.
+- **Interrumpirle hablando, dos tandas.** Cascos: 4 de 4, entre 0,5 y 0,75 s. Altavoces: Johnny 2 de 2, a los 1,3-1,4 s; Mikoshi 0 de 2: te oyó, pero sin callarse antes.
+- **`interrupcion = "nombre"`, con los 8 wake words.** Cascos: 2 de 2, a los 0,6 y 1,5 s. Altavoces: mal. Johnny tardó 5 s y Mikoshi se cortó solo una vez antes de que nadie hablara.
 
 ## Límites
 - No está probado con tu micro ni tus cascos: todo es audio simulado y en silencio.
 - Con altavoces y el eco más fuerte que tu voz, la primera palabra de una respuesta aún puede colarse: pasó en 1 de 12 conversaciones, con el PC cargado por un juego.
 - Con altavoces a ese volumen, interrumpirle suele costar entre 1 y 2,5 s en vez de 0,4, y alguna vez no se entera.
+- El modo "nombre" con altavoces no es fiable. Con cascos, sí.
 - En modo "nombre", si su propia respuesta contiene su nombre, puede callarse solo.
 
 ## Repetir la prueba
