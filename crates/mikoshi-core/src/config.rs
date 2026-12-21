@@ -133,6 +133,8 @@ mod tests {
         let config = Config::parse(BUILTIN).unwrap();
         assert!(config.pronunciation.contains_key("mikoshi"));
         assert!(config.conversation.cancel_echo);
+        // Demasiado común: cerraba la conversación sin querer.
+        assert!(!config.conversation.exit_words.contains(&"vale".to_string()));
         assert_eq!(config.whisper.prompt(), "Mikoshi, Johnny, Silverhand, choom, Night City.");
         assert_eq!(Hints::default().prompt(), "");
         assert_eq!(config.conversation.interruption, Interruption::Voice);
