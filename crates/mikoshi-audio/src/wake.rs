@@ -37,7 +37,7 @@ impl WakeDetector {
             .to_str()
             .ok_or_else(|| anyhow!("Ruta del modelo no válida"))?;
         engine
-            .add_wakeword_from_file("ultron", path)
+            .add_wakeword_from_file("mikoshi", path)
             .map_err(|e| anyhow!("No se pudo cargar el modelo de wake word: {e}"))?;
         let frame = engine.get_samples_per_frame();
 
@@ -79,7 +79,7 @@ pub fn build_wakeword(samples: &[String], out: &Path) -> Result<()> {
         return Err(anyhow!("Hacen falta al menos 3 grabaciones (mejor 8-10)"));
     }
     let wakeword = WakewordRef::new_from_sample_files(
-        "ultron".into(),
+        "mikoshi".into(),
         None,
         None,
         samples.to_vec(),

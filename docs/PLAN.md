@@ -1,12 +1,15 @@
-# Plan de Ultron
+# Plan de Mikoshi
 
 Todo gratis: sin APIs de pago.
+
+## Identidad
+Mikoshi es la cámara de IAs: cada modelo es un "alma" que despierta cuando la necesita. Personalidad fría y precisa, frases cortas.
 
 ## Decisiones
 - Núcleo Rust + servicios Python (WebSocket en localhost).
 - Router híbrido: LLM local pequeño (Ollama, 4-8B) decide y responde lo simple; lo complejo va a Gemini CLI (login con cuenta personal de Google) o a Claude Code (`claude -p`, con la suscripción).
 - Voz local rápida (Kokoro o Piper en español) + filtro robótico en Rust.
-- Tiempo real: respuesta en ~1-2 s (streaming), interrupción (barge-in, sin eco porque usa cascos) y modo conversación continua (sin repetir "Ultron" hasta 10-15 s de silencio o "para").
+- Tiempo real: respuesta en ~1-2 s (streaming), interrupción (barge-in, sin eco porque usa cascos) y modo conversación continua (sin repetir "Mikoshi" hasta 10-15 s de silencio o "para").
 - Permisos: hace sin preguntar todo lo que ya existe en el PC (abrir programas, archivos, código, proyectos). Pregunta por voz antes de instalar programas, librerías o modelos nuevos; antes, investiga cuál usar. Recomendado: confirmar también borrados permanentes y envío de mensajes.
 - Interfaz: pregunta corta = solo voz; tarea compleja = panel tipo Claude Code; minimizado = burbuja/onda roja tipo Siri.
 - Presupuesto de VRAM (RTX 3060 12 GB): Whisper ~1 GB + LLM ~4 GB + TTS ~0,5 GB. Al lanzar algo pesado (doblaje XTTS) se descarga el LLM.

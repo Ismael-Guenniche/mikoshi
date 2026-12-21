@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/ultron-core", "crates/ultron-audio", "crates/ultron-voz"]
+members = ["crates/mikoshi-core", "crates/mikoshi-audio", "crates/mikoshi-voz"]
 
 [workspace.package]
 version = "0.1.0"
@@ -18,8 +18,8 @@ rustpotter = { version = "3.0.2", default-features = false }
 clap = { version = "4", features = ["derive"] }
 ctrlc = "3"
 windows = { version = "0.62.2", features = ["Media_Core", "Media_SpeechSynthesis", "Storage_Streams", "Foundation_Collections"] }
-ultron-audio = { path = "crates/ultron-audio" }
-ultron-voz = { path = "crates/ultron-voz" }
+mikoshi-audio = { path = "crates/mikoshi-audio" }
+mikoshi-voz = { path = "crates/mikoshi-voz" }
 
 [profile.release]
 opt-level = 3

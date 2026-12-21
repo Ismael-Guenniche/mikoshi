@@ -1,12 +1,12 @@
 [package]
-name = "ultron-core"
+name = "mikoshi-core"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "ultron"
+name = "mikoshi"
 path = "src/main.rs"
 
 [dependencies]
@@ -14,5 +14,5 @@ anyhow.workspace = true
 clap.workspace = true
 ctrlc.workspace = true
 hound = "3.5"
-ultron-audio.workspace = true
-ultron-voz.workspace = true
+mikoshi-audio.workspace = true
+mikoshi-voz.workspace = true

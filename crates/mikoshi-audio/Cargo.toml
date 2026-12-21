@@ -1,5 +1,5 @@
 [package]
-name = "ultron-audio"
+name = "mikoshi-audio"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true

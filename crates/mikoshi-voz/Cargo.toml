@@ -1,5 +1,5 @@
 [package]
-name = "ultron-voz"
+name = "mikoshi-voz"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true

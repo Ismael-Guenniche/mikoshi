@@ -28,7 +28,7 @@ pub fn record_samples(
         }
         buf.truncate(target);
 
-        let path = out_dir.join(format!("ultron_{:02}.wav", i + 1));
+        let path = out_dir.join(format!("mikoshi_{:02}.wav", i + 1));
         let spec = hound::WavSpec {
             channels: 1,
             sample_rate: mic.sample_rate,

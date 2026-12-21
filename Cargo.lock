@@ -722,6 +722,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "mikoshi-audio"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cpal",
+ "hound",
+ "rustpotter",
+]
+
+[[package]]
+name = "mikoshi-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "ctrlc",
+ "hound",
+ "mikoshi-audio",
+ "mikoshi-voz",
+]
+
+[[package]]
+name = "mikoshi-voz"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cpal",
+ "hound",
+ "serde",
+ "toml",
+ "windows",
+]
+
+[[package]]
 name = "ndk"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1369,40 +1403,6 @@ checksum = "1ad61aed86bc3faea4300c7aee358b4c6d0c8d6ccc36524c96e4c92ccf26e77e"
 dependencies = [
  "num-integer",
  "strength_reduce",
-]
-
-[[package]]
-name = "ultron-audio"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "cpal",
- "hound",
- "rustpotter",
-]
-
-[[package]]
-name = "ultron-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "ctrlc",
- "hound",
- "ultron-audio",
- "ultron-voz",
-]
-
-[[package]]
-name = "ultron-voz"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "cpal",
- "hound",
- "serde",
- "toml",
- "windows",
 ]
 
 [[package]]

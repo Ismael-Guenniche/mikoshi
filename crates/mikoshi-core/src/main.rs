@@ -3,18 +3,18 @@ use clap::{Parser, Subcommand};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use ultron_audio::{
+use mikoshi_audio::{
     best_available, build_wakeword, list_input_devices, parse_priority, record_samples, Mic,
     WakeDetector, DEFAULT_PRIORITY,
 };
-use ultron_voz::{robotize, Audio, Player, RobotConfig, Tts, WindowsTts, DEFAULT_OUTPUT_PRIORITY};
+use mikoshi_voz::{robotize, Audio, Player, RobotConfig, Tts, WindowsTts, DEFAULT_OUTPUT_PRIORITY};
 
 const SAMPLES_DIR: &str = "muestras";
-const MODEL_PATH: &str = "modelos/ultron.rpw";
+const MODEL_PATH: &str = "modelos/mikoshi.rpw";
 const ROBOT_CONFIG: &str = "config/robot.toml";
 
 #[derive(Parser)]
-#[command(name = "ultron", version, about = "Ultron: asistente de voz 24/7")]
+#[command(name = "mikoshi", version, about = "Mikoshi: asistente de voz 24/7")]
 struct Cli {
     #[command(subcommand)]
     cmd: Option<Cmd>,
@@ -149,23 +149,23 @@ fn reproducir(audio: &Audio, salida: Option<&str>) -> Result<()> {
 }
 
 fn grabar(n: usize, segundos: f32, micro: Option<&str>) -> Result<()> {
-    println!("Vas a grabar {n} veces la palabra \"Ultron\" ({segundos} s cada una).");
-    println!("Consejo: varía el tono y la distancia al micro, y deja algo de silencio antes y después.\n");
+    println!("{n} grabaciones de \"Mikoshi\", {segundos} s cada una.");
+    println!("Varía el tono y la distancia. Deja silencio antes y después.\n");
     let paths = record_samples(micro, &PathBuf::from(SAMPLES_DIR), n, segundos, |i| {
-        print!("[{i}/{n}] Pulsa ENTER y di \"Ultron\"... ");
+        print!("[{i}/{n}] ENTER y di \"Mikoshi\"... ");
         io::stdout().flush().ok();
         let mut s = String::new();
         io::stdin().read_line(&mut s).ok();
         println!("  🔴 grabando");
     })?;
     println!("\nListo: {} grabaciones en ./{SAMPLES_DIR}", paths.len());
-    println!("Ahora ejecuta: ultron entrenar");
+    println!("Siguiente: mikoshi entrenar");
     Ok(())
 }
 
 fn entrenar() -> Result<()> {
     let mut samples: Vec<String> = std::fs::read_dir(SAMPLES_DIR)
-        .context("No existe la carpeta de muestras: primero ejecuta `ultron grabar`")?
+        .context("Faltan las muestras. Ejecuta antes `mikoshi grabar`")?
         .filter_map(|e| e.ok())
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("wav")))
@@ -176,7 +176,7 @@ fn entrenar() -> Result<()> {
     let out = PathBuf::from(MODEL_PATH);
     std::fs::create_dir_all(out.parent().unwrap())?;
     build_wakeword(&samples, &out)?;
-    println!("Modelo guardado en {MODEL_PATH}. Prueba con: ultron escuchar");
+    println!("Modelo guardado en {MODEL_PATH}. Siguiente: mikoshi escuchar");
     Ok(())
 }
 
@@ -213,14 +213,14 @@ fn escuchar(umbral: f32, micro: Option<&str>, debug: bool) -> Result<()> {
     let model = PathBuf::from(MODEL_PATH);
     let mut mic = Mic::open_priority(&priority)?;
     let mut detector = WakeDetector::new(&model, mic.sample_rate, umbral)
-        .context("¿Has ejecutado `ultron grabar` y `ultron entrenar`?")?;
+        .context("Falta el modelo de wake word. Ejecuta `mikoshi grabar` y `mikoshi entrenar`")?;
 
     ctrlc::set_handler(|| {
-        println!("\nUltron se apaga.");
+        println!("\nMikoshi fuera.");
         std::process::exit(0);
     })?;
 
-    println!("🗿 Ultron escuchando en \"{}\" ({} Hz). Di \"Ultron\".", mic.device_name, mic.sample_rate);
+    println!("Mikoshi activo. Escucho en \"{}\" ({} Hz). Di \"Mikoshi\".", mic.device_name, mic.sample_rate);
     let mut last_debug = Instant::now();
     let mut last_check = Instant::now();
     loop {
@@ -243,7 +243,7 @@ fn escuchar(umbral: f32, micro: Option<&str>, debug: bool) -> Result<()> {
                 }
             }
             None => {
-                println!("⚠️  Se ha perdido el micro \"{}\". Buscando otro...", mic.device_name);
+                println!("⚠️  Se ha perdido el micro \"{}\". Busco otro.", mic.device_name);
                 true
             }
         };
