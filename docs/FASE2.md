@@ -2,7 +2,7 @@
 
 ## Requisitos
 - Rust 1.100.1 y VS 2022 Build Tools ya instalados; Fases 0-1 compilan en `--release` sin warnings.
-- Para la Fase 2 faltan además: CUDA Toolkit (nvcc), CMake y LLVM/clang (whisper-rs los necesita para compilar con CUDA). Tienes driver 621.01 + RTX 3060, Python 3.11 y Ollama.
+- Para la Fase 2 faltan además: CUDA Toolkit (nvcc) y LLVM/clang (whisper-rs los necesita para compilar con CUDA). CMake ya viene con las Build Tools. Tienes driver 621.01 + RTX 3060, Python 3.11 y Ollama.
 
 ## Arquitectura propuesta
 - Nuevo crate `mikoshi-voz`: STT (whisper-rs), TTS, filtro robótico y reproducción (salida cpal).
@@ -12,10 +12,10 @@
 
 ## Pasos
 1. Crate `mikoshi-voz` + reproducción de audio con cpal (salida a los G522) y comando `mikoshi decir "texto"`. ✅
-   - Hasta el paso 3 habla con la voz es-ES que trae Windows (sin instalar nada), detrás del trait `Tts` que implementará Piper.
+   - La voz es-ES de Windows queda como reserva si falta Piper; ambas implementan el trait `Tts`.
 2. Filtro robótico en Rust (modulador en anillo + comb/flanger + ligero bitcrush + pitch), con presets ajustables en un TOML. Comando `mikoshi robot entrada.wav`. ✅
-3. TTS local en español con Piper (voz es_ES) en Rust mediante `ort`, con generación por frases para empezar a hablar antes de terminar.
-   - Hecho: división en frases y reproducción según se generan (con la voz de Windows). Falta Piper: pendiente de permiso para descargar la voz y ONNX Runtime e instalar espeak-ng.
+3. TTS local en español con Piper (voz es_ES) en Rust mediante `ort`, con generación por frases para empezar a hablar antes de terminar. ✅
+   - Medido: el modelo carga en ~1,4 s (una vez) y cada frase corta sale en ~110 ms.
 4. STT con whisper-rs + CUDA (large-v3-turbo q5): Silero VAD para cortar frases, ventana deslizante y texto parcial en consola. Comando `mikoshi transcribir`.
 5. Bucle completo: wake word → escuchar → transcribir → responder (eco) → hablar.
 6. Barge-in: VAD sobre el micro mientras habla; si detecta voz, corta la reproducción en <150 ms y vuelve a escuchar.

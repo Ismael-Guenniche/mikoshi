@@ -8,12 +8,13 @@ use mikoshi_audio::{
     WakeDetector, DEFAULT_PRIORITY,
 };
 use mikoshi_voz::{
-    robotize, split_phrases, Audio, Player, RobotConfig, RobotFilter, Tts, WindowsTts,
+    robotize, split_phrases, Audio, PiperTts, Player, RobotConfig, RobotFilter, Tts, WindowsTts,
     DEFAULT_OUTPUT_PRIORITY,
 };
 
 const SAMPLES_DIR: &str = "muestras";
 const MODEL_PATH: &str = "modelos/mikoshi.rpw";
+const PIPER_MODEL: &str = "modelos/piper/es_ES-davefx-medium.onnx";
 const ROBOT_CONFIG: &str = "config/robot.toml";
 
 #[derive(Parser)]
@@ -120,9 +121,10 @@ fn decir(texto: &str, salida: Option<&str>, robot: Option<&str>) -> Result<()> {
         None => None,
     };
     let start = Instant::now();
-    let mut tts = WindowsTts::new()?;
+    let mut tts = cargar_voz()?;
     let player = abrir_salida(salida)?;
-    println!("Voz: {}", tts.voice_name);
+    println!("Voz: {} (lista en {} ms)", tts.name(), start.elapsed().as_millis());
+    let start = Instant::now();
 
     // Cada frase se encola en cuanto está lista: suena mientras se prepara la siguiente.
     let mut filter: Option<RobotFilter> = None;
@@ -135,10 +137,21 @@ fn decir(texto: &str, salida: Option<&str>, robot: Option<&str>) -> Result<()> {
         }
         player.play(&audio);
         if i == 0 {
-            println!("Primera frase lista en {} ms", start.elapsed().as_millis());
+            println!("Primera frase en {} ms", start.elapsed().as_millis());
         }
     }
     player.wait()
+}
+
+/// Piper si está descargado; si no, la voz de Windows.
+fn cargar_voz() -> Result<Box<dyn Tts>> {
+    match PiperTts::load(Path::new(PIPER_MODEL)) {
+        Ok(tts) => Ok(Box::new(tts)),
+        Err(e) => {
+            eprintln!("Piper no disponible: {e:#}. Uso la voz de Windows.");
+            Ok(Box::new(WindowsTts::new()?))
+        }
+    }
 }
 
 fn robot(

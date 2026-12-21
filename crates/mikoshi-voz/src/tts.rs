@@ -5,15 +5,16 @@ use windows::core::HSTRING;
 use windows::Media::SpeechSynthesis::SpeechSynthesizer;
 use windows::Storage::Streams::DataReader;
 
-/// Motor de voz. Piper lo implementará en el paso 3 de la Fase 2.
+/// Motor de voz.
 pub trait Tts {
+    fn name(&self) -> &str;
     fn synthesize(&mut self, text: &str) -> Result<Audio>;
 }
 
-/// Voz provisional: la que ya trae Windows, sin instalar ni descargar nada.
+/// Voz de reserva: la que ya trae Windows, por si falta Piper.
 pub struct WindowsTts {
     engine: SpeechSynthesizer,
-    pub voice_name: String,
+    voice_name: String,
 }
 
 impl WindowsTts {
@@ -30,6 +31,10 @@ impl WindowsTts {
 }
 
 impl Tts for WindowsTts {
+    fn name(&self) -> &str {
+        &self.voice_name
+    }
+
     fn synthesize(&mut self, text: &str) -> Result<Audio> {
         let stream = self
             .engine

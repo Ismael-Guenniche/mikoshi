@@ -10,7 +10,7 @@ Núcleo en **Rust** (ligero y siempre encendido) + servicios en **Python** para 
 
 - [x] Fase 0: workspace de Cargo
 - [x] Fase 1: captura de micro + wake word "Mikoshi" (rustpotter)
-- [ ] Fase 2: conversación en tiempo real (Whisper + Piper + voz robótica) — en curso, pasos 1 y 2 de 8 hechos
+- [ ] Fase 2: conversación en tiempo real (Whisper + Piper + voz robótica) — en curso, pasos 1 a 3 de 8 hechos
 - [ ] Fase 3: router híbrido (Ollama → Gemini CLI / Claude Code CLI)
 - [ ] Fase 4: herramientas y permisos
 - [ ] Fase 5: interfaz Tauri (bandeja, burbuja, panel)
@@ -20,6 +20,18 @@ Núcleo en **Rust** (ligero y siempre encendido) + servicios en **Python** para 
 
 1. Rust: https://rustup.rs (con las *Visual Studio Build Tools*, carga "Desarrollo para el escritorio con C++").
 2. Un micro (probado pensando en un HyperX SoloCast).
+3. espeak-ng, para la voz: `winget install eSpeak-NG.eSpeak-NG`
+4. La voz de Piper (~60 MB):
+
+```powershell
+$url = "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_ES/davefx/medium"
+New-Item -ItemType Directory -Force modelos\piper | Out-Null
+foreach ($f in "es_ES-davefx-medium.onnx", "es_ES-davefx-medium.onnx.json") {
+    curl.exe -L "$url/$f" -o "modelos\piper\$f"
+}
+```
+
+ONNX Runtime se descarga solo al compilar.
 
 ## Uso
 
@@ -47,7 +59,7 @@ Si salta solo sin decir "Mikoshi", sube el umbral (`-u 0.6`). Si no te oye, báj
 ### Salida de audio
 
 `mikoshi decir` usa los **G522 (inalámbrico > USB)** y, si no están, la salida por defecto de Windows. Para elegir otra: `-s "altavoces"`.
-De momento habla con la voz española que trae Windows; Piper la sustituirá en el paso 3 de la Fase 2 (`docs/FASE2.md`).
+Habla con Piper (`es_ES-davefx-medium`), en local. Si falta el modelo, usa la voz española que trae Windows.
 
 ### Voz robótica
 
