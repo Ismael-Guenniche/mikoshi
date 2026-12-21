@@ -29,12 +29,10 @@ pub struct Hints {
 }
 
 impl Hints {
-    /// La pista de Whisper: una frase con las palabras. Vacía, sin pista.
+    /// La pista de Whisper, con cada palabra en una frase. En una lista a secas, "Oye, Mikoshi"
+    /// pasaba a "Oye, mi coche". Vacía, sin pista.
     pub fn prompt(&self) -> String {
-        if self.vocabulary.is_empty() {
-            return String::new();
-        }
-        format!("{}.", self.vocabulary.join(", "))
+        self.vocabulary.iter().map(|word| format!("Oye, {word}.")).collect::<Vec<_>>().join(" ")
     }
 }
 
@@ -135,7 +133,7 @@ mod tests {
         assert!(config.conversation.cancel_echo);
         // Demasiado común: cerraba la conversación sin querer.
         assert!(!config.conversation.exit_words.contains(&"vale".to_string()));
-        assert_eq!(config.whisper.prompt(), "Mikoshi, Johnny, Silverhand, choom, Night City.");
+        assert_eq!(config.whisper.prompt(), "Oye, Mikoshi. Oye, Johnny. Oye, Silverhand. Oye, choom. Oye, Night City.");
         assert_eq!(Hints::default().prompt(), "");
         assert_eq!(config.conversation.interruption, Interruption::Voice);
         let by_name = BUILTIN.replace("interrupcion = \"voz\"", "interrupcion = \"nombre\"");
