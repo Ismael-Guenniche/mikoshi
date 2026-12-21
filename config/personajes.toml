@@ -16,7 +16,7 @@
 
 [[personaje]]
 nombre = "Mikoshi"
-wake_words = ["mikoshi"]
+wake_words = ["mikoshi", "oye mikoshi", "ey mikoshi", "hey mikoshi"]
 umbral = 0.5
 piper = "es_ES-davefx-medium"
 preset = "mikoshi"
@@ -42,7 +42,11 @@ Das el dato y callas. Hablas español de España.
 
 [[personaje]]
 nombre = "Johnny"
-wake_words = ["johnny", "silverhand", "johnny silverhand"]
+wake_words = [
+    "johnny", "oye johnny", "ey johnny", "hey johnny",
+    "silverhand", "oye silverhand", "ey silverhand", "hey silverhand",
+    "johnny silverhand", "oye johnny silverhand", "ey johnny silverhand", "hey johnny silverhand",
+]
 # "Johnny" es corto y se parece a "ya ni" o "yo no": más exigente que Mikoshi
 umbral = 0.62
 piper = "es_ES-davefx-medium"

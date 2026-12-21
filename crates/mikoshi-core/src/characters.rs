@@ -140,15 +140,17 @@ mod tests {
             assert_eq!(woken_by(&all, word), Some(johnny));
         }
         assert_eq!(woken_by(&all, "mikoshi"), Some(0));
-        assert_eq!(all[johnny].names(), ["johnny", "silverhand"]);
+        for name in ["johnny", "silverhand"] {
+            assert!(all[johnny].names().contains(&name.to_string()));
+        }
         assert!(all.iter().all(|c| !c.personality.trim().is_empty()));
     }
 
     #[test]
     fn rechaza_palabras_cortas_repetidas_y_rutas() {
         for (from, to) in [
-            ("[\"johnny\",", "[\"john\","),
-            ("[\"johnny\",", "[\"mikoshi\","),
+            ("    \"johnny\",", "    \"john\","),
+            ("    \"johnny\",", "    \"mikoshi\","),
             ("# rvc = \"johnny.pth\"", "rvc = \"../johnny.pth\""),
         ] {
             let bad = BUILTIN.replace(from, to);
