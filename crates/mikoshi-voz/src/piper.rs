@@ -3,7 +3,7 @@ use anyhow::{anyhow, ensure, Context, Result};
 use ort::session::Session;
 use ort::value::Tensor;
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -21,6 +21,8 @@ struct VoiceConfig {
     espeak: EspeakConfig,
     inference: InferenceConfig,
     phoneme_id_map: HashMap<String, Vec<i64>>,
+    #[serde(default)]
+    vowel_clusters: Vec<Vec<String>>,
     num_speakers: u32,
 }
 
@@ -46,6 +48,7 @@ pub struct PiperTts {
     session: Session,
     config: VoiceConfig,
     espeak: PathBuf,
+    pronunciation: HashMap<String, String>,
 }
 
 impl PiperTts {
@@ -66,13 +69,21 @@ impl PiperTts {
             session,
             config,
             espeak: find_espeak(),
+            pronunciation: HashMap::new(),
         })
+    }
+
+    /// Palabras que espeak-ng lee mal, con la forma en que hay que dárselas.
+    pub fn with_pronunciation(mut self, words: &BTreeMap<String, String>) -> Self {
+        self.pronunciation = words.iter().map(|(k, v)| (k.to_lowercase(), v.clone())).collect();
+        self
     }
 
     fn phonemize(&self, text: &str) -> Result<String> {
         // Un proceso por cláusula, todos a la vez: espeak-ng descarta la puntuación
         // y el modelo la necesita para las pausas y la entonación.
-        let running = split_clauses(text)
+        let text = respell(text, &self.pronunciation);
+        let running = split_clauses(&text)
             .into_iter()
             .map(|(clause, mark)| Ok((self.spawn_espeak(&clause)?, mark)))
             .collect::<Result<Vec<_>>>()?;
@@ -127,7 +138,7 @@ impl Tts for PiperTts {
         if phonemes.is_empty() {
             return Ok(Audio { samples: Vec::new(), sample_rate });
         }
-        let ids = phoneme_ids(&phonemes, &self.config.phoneme_id_map)?;
+        let ids = phoneme_ids(&phonemes, &self.config.phoneme_id_map, &self.config.vowel_clusters)?;
         let len = ids.len();
         let inference = &self.config.inference;
         let scales = vec![inference.noise_scale, inference.length_scale, inference.noise_w];
@@ -137,7 +148,7 @@ impl Tts for PiperTts {
             "scales" => Tensor::from_array(([3], scales))?,
         ])?;
         let (_, samples) = outputs["output"].try_extract_tensor::<f32>()?;
-        Ok(Audio { samples: samples.to_vec(), sample_rate })
+        Ok(Audio { samples: normalize(samples), sample_rate })
     }
 }
 
@@ -194,7 +205,11 @@ fn clean_ipa(ipa: &str) -> String {
 }
 
 /// Traduce fonemas a los números del modelo, con relleno entre ellos como en el entrenamiento.
-fn phoneme_ids(phonemes: &str, map: &HashMap<String, Vec<i64>>) -> Result<Vec<i64>> {
+fn phoneme_ids(
+    phonemes: &str,
+    map: &HashMap<String, Vec<i64>>,
+    clusters: &[Vec<String>],
+) -> Result<Vec<i64>> {
     let special = |key: &str| {
         map.get(key)
             .with_context(|| format!("A la voz le falta el símbolo \"{key}\""))
@@ -205,22 +220,53 @@ fn phoneme_ids(phonemes: &str, map: &HashMap<String, Vec<i64>>) -> Result<Vec<i6
     let chars: Vec<char> = phonemes.chars().collect();
     let mut i = 0;
     while i < chars.len() {
-        // Primero los diptongos (dos caracteres) y luego los sueltos. Lo desconocido se salta.
-        let found = [2, 1].into_iter().find_map(|n| {
-            let key: String = chars.get(i..i + n)?.iter().collect();
-            map.get(&key).map(|ids| (n, ids))
-        });
-        i += match found {
-            Some((n, found)) => {
-                ids.extend(found);
-                ids.extend(pad);
-                n
-            }
-            None => 1,
-        };
+        // Los diptongos que el modelo aprendió juntos son un solo fonema.
+        let rest: String = chars[i..].iter().collect();
+        let key = clusters
+            .iter()
+            .map(|c| c.concat())
+            .filter(|c| rest.starts_with(c.as_str()))
+            .max_by_key(|c| c.len())
+            .unwrap_or_else(|| chars[i].to_string());
+        i += key.chars().count();
+        // Lo desconocido se salta, igual que hace Piper.
+        if let Some(found) = map.get(&key) {
+            ids.extend(found);
+            ids.extend(pad);
+        }
     }
     ids.extend(special(EOS)?);
     Ok(ids)
+}
+
+/// Cambia palabras enteras por su pronunciación, respetando la puntuación.
+fn respell(text: &str, words: &HashMap<String, String>) -> String {
+    let mut out = String::new();
+    let mut word = String::new();
+    for c in text.chars().chain(['\0']) {
+        if c.is_alphanumeric() {
+            word.push(c);
+            continue;
+        }
+        match words.get(&word.to_lowercase()) {
+            Some(new) => out.push_str(new),
+            None => out.push_str(&word),
+        }
+        word.clear();
+        if c != '\0' {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Lleva todas las frases al mismo volumen, como hace Piper.
+fn normalize(samples: &[f32]) -> Vec<f32> {
+    let peak = samples.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+    if peak < 1e-4 {
+        return samples.to_vec();
+    }
+    samples.iter().map(|s| s * 0.95 / peak).collect()
 }
 
 #[cfg(test)]
@@ -252,7 +298,15 @@ mod tests {
         let map = [("_", 0), ("^", 1), ("$", 2), ("a", 14), ("ɪ", 74), ("aɪ", 161)]
             .map(|(k, v)| (k.to_string(), vec![v]))
             .into();
-        assert_eq!(phoneme_ids("aɪ", &map).unwrap(), [1, 0, 161, 0, 2]);
-        assert_eq!(phoneme_ids("ɪ¿a", &map).unwrap(), [1, 0, 74, 0, 14, 0, 2]);
+        let clusters = [vec!["a".to_string(), "ɪ".to_string()]];
+        assert_eq!(phoneme_ids("aɪ", &map, &clusters).unwrap(), [1, 0, 161, 0, 2]);
+        assert_eq!(phoneme_ids("aɪ", &map, &[]).unwrap(), [1, 0, 14, 0, 74, 0, 2]);
+        assert_eq!(phoneme_ids("ɪ¿a", &map, &clusters).unwrap(), [1, 0, 74, 0, 14, 0, 2]);
+    }
+
+    #[test]
+    fn cambia_solo_palabras_enteras() {
+        let words = [("mikoshi".to_string(), "[[mik'oSi]]".to_string())].into();
+        assert_eq!(respell("¿Mikoshi? mikoshis, MIKOSHI.", &words), "¿[[mik'oSi]]? mikoshis, [[mik'oSi]].");
     }
 }

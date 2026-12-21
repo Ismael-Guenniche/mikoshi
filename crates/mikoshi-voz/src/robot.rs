@@ -1,3 +1,4 @@
+use crate::vocoder::Vocoder;
 use crate::Audio;
 use anyhow::{anyhow, ensure, Context, Result};
 use serde::Deserialize;
@@ -15,6 +16,10 @@ const PITCH_WINDOW_S: f32 = 0.04;
 pub struct RobotPreset {
     #[serde(rename = "tono")]
     pub semitones: f32,
+    #[serde(default = "default_vocoder_hz")]
+    pub vocoder_hz: f32,
+    #[serde(rename = "vocoder_mezcla", default)]
+    pub vocoder_mix: f32,
     #[serde(rename = "anillo_hz")]
     pub ring_hz: f32,
     #[serde(rename = "anillo_mezcla")]
@@ -33,10 +38,16 @@ pub struct RobotPreset {
     pub gain: f32,
 }
 
+fn default_vocoder_hz() -> f32 {
+    90.0
+}
+
 impl RobotPreset {
     fn validate(&self) -> Result<()> {
         for (name, value, min, max) in [
             ("tono", self.semitones, -12.0, 12.0),
+            ("vocoder_hz", self.vocoder_hz, 40.0, 400.0),
+            ("vocoder_mezcla", self.vocoder_mix, 0.0, 1.0),
             ("anillo_hz", self.ring_hz, 0.0, 2000.0),
             ("anillo_mezcla", self.ring_mix, 0.0, 1.0),
             ("comb_ms", self.comb_ms, 0.1, 100.0),
@@ -101,6 +112,7 @@ pub struct RobotFilter {
     sample_rate: f32,
     pitch: DelayLine,
     pitch_phase: f32,
+    vocoder: Vocoder,
     comb: DelayLine,
     ring_phase: f32,
     flanger_phase: f32,
@@ -115,6 +127,7 @@ impl RobotFilter {
             sample_rate: rate,
             pitch: DelayLine::new(PITCH_WINDOW_S * rate),
             pitch_phase: 0.0,
+            vocoder: Vocoder::new(preset.vocoder_hz, rate),
             comb: DelayLine::new(comb_max * rate),
             ring_phase: 0.0,
             flanger_phase: 0.0,
@@ -126,8 +139,11 @@ impl RobotFilter {
     }
 
     fn step(&mut self, input: f32) -> f32 {
-        let x = self.shift_pitch(input);
+        let mut x = self.shift_pitch(input);
         let p = &self.preset;
+        if p.vocoder_mix > 0.0 {
+            x = mix(x, self.vocoder.step(x), p.vocoder_mix);
+        }
 
         let ring = x * (TAU * self.ring_phase).sin();
         self.ring_phase = (self.ring_phase + p.ring_hz / self.sample_rate).fract();
@@ -215,6 +231,8 @@ mod tests {
     fn neutral() -> RobotPreset {
         RobotPreset {
             semitones: 0.0,
+            vocoder_hz: 90.0,
+            vocoder_mix: 0.0,
             ring_hz: 0.0,
             ring_mix: 0.0,
             comb_ms: 5.0,
@@ -246,7 +264,7 @@ mod tests {
     #[test]
     fn los_presets_de_fabrica_son_validos_y_no_saturan() {
         let config = RobotConfig::parse(BUILTIN).unwrap();
-        for name in ["suave", "media", "fuerte"] {
+        for name in ["suave", "media", "fuerte", "mikoshi"] {
             let preset = config.preset(Some(name)).unwrap();
             let out = RobotFilter::new(preset, RATE).process(&tone(200.0));
             assert_eq!(out.len(), RATE as usize);

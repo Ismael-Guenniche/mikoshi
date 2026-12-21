@@ -1,0 +1,9 @@
+# Ajustes de Mikoshi. Se leen al arrancar: no hace falta recompilar.
+
+# Cómo decirle a la voz las palabras que lee mal: con otra grafía o con fonemas entre [[ ]].
+[pronunciacion]
+mikoshi = "[[mik'oSi]]"
+claude = "clod"
+wifi = "güifi"
+whisper = "güísper"
+gemini = "yémini"

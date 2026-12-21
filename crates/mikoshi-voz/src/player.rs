@@ -1,4 +1,4 @@
-use crate::Audio;
+use crate::{resample, Audio};
 use anyhow::{anyhow, Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
@@ -141,23 +141,6 @@ fn fill<T: SizedSample + FromSample<f32>>(
     }
 }
 
-/// Cambia la frecuencia de muestreo por interpolación lineal.
-fn resample(samples: &[f32], from: u32, to: u32) -> Vec<f32> {
-    if from == to || samples.is_empty() {
-        return samples.to_vec();
-    }
-    let step = from as f64 / to as f64;
-    let len = (samples.len() as u64 * to as u64 / from as u64) as usize;
-    (0..len)
-        .map(|i| {
-            let pos = i as f64 * step;
-            let a = samples[pos as usize];
-            let b = samples.get(pos as usize + 1).copied().unwrap_or(a);
-            a + (b - a) * pos.fract() as f32
-        })
-        .collect()
-}
-
 fn device_label(device: &Device) -> String {
     device
         .description()
@@ -168,14 +151,6 @@ fn device_label(device: &Device) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn resample_mantiene_la_duracion_e_interpola() {
-        assert_eq!(resample(&[0.0, 1.0], 1, 2), vec![0.0, 0.5, 1.0, 1.0]);
-        assert_eq!(resample(&vec![0.0; 22_050], 22_050, 48_000).len(), 48_000);
-        assert_eq!(resample(&[0.1, 0.2], 48_000, 48_000), vec![0.1, 0.2]);
-        assert!(resample(&[], 16_000, 48_000).is_empty());
-    }
 
     #[test]
     fn fill_duplica_canales_y_acaba_en_silencio() {

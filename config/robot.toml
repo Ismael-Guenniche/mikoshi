@@ -1,13 +1,30 @@
 # Presets del filtro robótico. Cámbialos o añade los tuyos: no hace falta recompilar.
 #
 # tono            semitonos (negativo = más grave)
+# vocoder_hz      nota fija de la voz sintética; vocoder_mezcla: 0 (nada) a 1 (solo máquina)
 # anillo_hz       frecuencia del modulador en anillo; anillo_mezcla: 0 a 1
 # comb_ms         retardo del eco metálico; comb_realimentacion: 0 a 0.95; comb_mezcla: 0 a 1
 # flanger_ms      cuánto oscila ese retardo (como mucho comb_ms); flanger_hz: a qué velocidad
 # bits            resolución del bitcrush (2 a 16; menos = más sucio); crush_mezcla: 0 a 1
 # ganancia        volumen final
 
-por_defecto = "media"
+por_defecto = "mikoshi"
+
+# La voz de Mikoshi: vocoder de nota fija, fría y monótona, con algo de voz original para que se entienda
+[presets.mikoshi]
+tono = -1.5
+vocoder_hz = 92.0
+vocoder_mezcla = 0.7
+anillo_hz = 40.0
+anillo_mezcla = 0.08
+comb_ms = 5.0
+comb_realimentacion = 0.4
+comb_mezcla = 0.25
+flanger_ms = 0.4
+flanger_hz = 0.15
+bits = 12
+crush_mezcla = 0.1
+ganancia = 1.4
 
 # Limpia y tranquila, tipo JARVIS
 [presets.suave]

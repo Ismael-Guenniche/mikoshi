@@ -44,7 +44,7 @@ cargo build --release
 .\target\release\mikoshi escuchar -u 0.45 -d       # umbral más sensible + nivel de audio
 .\target\release\mikoshi probar clip.wav           # pasa un WAV por el detector
 .\target\release\mikoshi decir "Hola"              # lo dice en voz alta
-.\target\release\mikoshi decir "Hola" -r fuerte    # con voz robótica
+.\target\release\mikoshi decir "Hola" -r fuerte    # con otro preset robótico
 .\target\release\mikoshi robot clip.wav            # pasa un WAV por el filtro robótico
 ```
 
@@ -63,8 +63,10 @@ Habla con Piper (`es_ES-davefx-medium`), en local. Si falta el modelo, usa la vo
 
 ### Voz robótica
 
-Presets `suave`, `media` y `fuerte` en `config/robot.toml`: puedes ajustarlos o crear otros sin recompilar.
+Presets `mikoshi` (por defecto), `suave`, `media` y `fuerte` en `config/robot.toml`: puedes ajustarlos o crear otros sin recompilar. `-r no` deja la voz sin filtro.
 `mikoshi robot clip.wav -p fuerte -g salida.wav` guarda el resultado en vez de reproducirlo.
+
+Si lee mal una palabra, añádela a `[pronunciacion]` en `config/mikoshi.toml`.
 
 ## Estructura
 
@@ -73,7 +75,7 @@ crates/
   mikoshi-audio/   micro (cpal), grabación, wake word (rustpotter)
   mikoshi-voz/     reproducción (cpal), voz y filtro robótico
   mikoshi-core/    binario `mikoshi` y bucle principal
-config/           ajustes (presets de voz robótica)
+config/           ajustes (mikoshi.toml) y presets de voz (robot.toml)
 services/         servicios Python (fases siguientes)
 docs/PLAN.md      plan completo
 ```

@@ -16,3 +16,5 @@ ctrlc.workspace = true
 hound = "3.5"
 mikoshi-audio.workspace = true
 mikoshi-voz.workspace = true
+serde.workspace = true
+toml.workspace = true

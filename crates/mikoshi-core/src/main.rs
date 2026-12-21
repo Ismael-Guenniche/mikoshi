@@ -1,5 +1,8 @@
+mod config;
+
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
+use config::Config;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -15,6 +18,9 @@ use mikoshi_voz::{
 const SAMPLES_DIR: &str = "muestras";
 const MODEL_PATH: &str = "modelos/mikoshi.rpw";
 const PIPER_MODEL: &str = "modelos/piper/es_ES-davefx-medium.onnx";
+/// Valor de `--robot` que deja la voz tal cual.
+const SIN_FILTRO: &str = "no";
+const CONFIG: &str = "config/mikoshi.toml";
 const ROBOT_CONFIG: &str = "config/robot.toml";
 
 #[derive(Parser)]
@@ -55,9 +61,12 @@ enum Cmd {
         /// Orden de preferencia de la salida de audio, separado por comas
         #[arg(short, long)]
         salida: Option<String>,
-        /// Preset robótico (suave, media, fuerte...); sin esto, voz normal
+        /// Preset de config/robot.toml; sin esto, el de por defecto. "no" para la voz sin filtro
         #[arg(short, long)]
         robot: Option<String>,
+        /// Guarda la voz en este WAV en vez de reproducirla
+        #[arg(short, long)]
+        guardar: Option<PathBuf>,
     },
     /// Pasa un WAV por el filtro robótico y lo reproduce o lo guarda
     Robot {
@@ -86,7 +95,9 @@ fn main() -> Result<()> {
         Cmd::Entrenar => entrenar(),
         Cmd::Probar { wav, umbral } => probar(&wav, umbral),
         Cmd::Escuchar { umbral, micro, debug } => escuchar(umbral, micro.as_deref(), debug),
-        Cmd::Decir { texto, salida, robot } => decir(&texto, salida.as_deref(), robot.as_deref()),
+        Cmd::Decir { texto, salida, robot, guardar } => {
+            decir(&texto, salida.as_deref(), robot.as_deref(), guardar.as_deref())
+        }
         Cmd::Robot { wav, preset, guardar, salida } => {
             robot(&wav, preset.as_deref(), guardar.as_deref(), salida.as_deref())
         }
@@ -110,24 +121,31 @@ fn micros() -> Result<()> {
     Ok(())
 }
 
-fn decir(texto: &str, salida: Option<&str>, robot: Option<&str>) -> Result<()> {
+fn decir(
+    texto: &str,
+    salida: Option<&str>,
+    robot: Option<&str>,
+    guardar: Option<&Path>,
+) -> Result<()> {
+    let config = Config::load(Path::new(CONFIG))?;
     let frases = split_phrases(texto);
     anyhow::ensure!(!frases.is_empty(), "Texto vacío. Nada que decir");
     let preset = match robot {
-        Some(name) => {
-            let config = RobotConfig::load(Path::new(ROBOT_CONFIG))?;
-            Some(config.preset(Some(name))?.clone())
-        }
-        None => None,
+        Some(SIN_FILTRO) => None,
+        name => Some(RobotConfig::load(Path::new(ROBOT_CONFIG))?.preset(name)?.clone()),
     };
     let start = Instant::now();
-    let mut tts = cargar_voz()?;
-    let player = abrir_salida(salida)?;
+    let mut tts = cargar_voz(&config)?;
     println!("Voz: {} (lista en {} ms)", tts.name(), start.elapsed().as_millis());
-    let start = Instant::now();
+    let player = match guardar {
+        Some(_) => None,
+        None => Some(abrir_salida(salida)?),
+    };
 
     // Cada frase se encola en cuanto está lista: suena mientras se prepara la siguiente.
+    let start = Instant::now();
     let mut filter: Option<RobotFilter> = None;
+    let mut saved: Option<Audio> = None;
     for (i, frase) in frases.iter().enumerate() {
         let mut audio = tts.synthesize(frase)?;
         if let Some(preset) = &preset {
@@ -135,18 +153,26 @@ fn decir(texto: &str, salida: Option<&str>, robot: Option<&str>) -> Result<()> {
                 .get_or_insert_with(|| RobotFilter::new(preset, audio.sample_rate))
                 .process(&audio.samples);
         }
-        player.play(&audio);
         if i == 0 {
             println!("Primera frase en {} ms", start.elapsed().as_millis());
         }
+        match (&player, &mut saved) {
+            (Some(player), _) => player.play(&audio),
+            (None, Some(all)) => all.samples.extend(audio.samples),
+            (None, None) => saved = Some(audio),
+        }
     }
-    player.wait()
+    if let (Some(path), Some(audio)) = (guardar, &saved) {
+        audio.save_wav(path)?;
+        println!("Guardado en {}", path.display());
+    }
+    player.map_or(Ok(()), |p| p.wait())
 }
 
 /// Piper si está descargado; si no, la voz de Windows.
-fn cargar_voz() -> Result<Box<dyn Tts>> {
+fn cargar_voz(config: &Config) -> Result<Box<dyn Tts>> {
     match PiperTts::load(Path::new(PIPER_MODEL)) {
-        Ok(tts) => Ok(Box::new(tts)),
+        Ok(tts) => Ok(Box::new(tts.with_pronunciation(&config.pronunciation))),
         Err(e) => {
             eprintln!("Piper no disponible: {e:#}. Uso la voz de Windows.");
             Ok(Box::new(WindowsTts::new()?))
