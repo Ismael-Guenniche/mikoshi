@@ -1,6 +1,6 @@
 //! Las cuentas y las fechas las hace el código. El modelo solo elige la operación.
 
-use crate::numbers::{plain, say_time, show};
+use crate::numbers::{is_faithful, part_of_day, plain, say_time, show};
 use anyhow::{bail, ensure, Context, Result};
 use chrono::{Datelike, Days, Duration, Months, NaiveDate, NaiveDateTime};
 use serde_json::{json, Value};
@@ -33,6 +33,20 @@ pub struct Found {
     pub text: String,
     /// Lo que no puede faltar en la respuesta.
     pub must: String,
+    /// Con esas palabras exactas. Para la hora: "las una y doce" lleva los números bien.
+    pub literal: bool,
+}
+
+impl Found {
+    fn new(text: String, must: impl Into<String>) -> Self {
+        Self { text, must: must.into(), literal: false }
+    }
+
+    /// El modelo lo ha contado bien: está el resultado y no hay números inventados.
+    pub fn is_told_by(&self, reply: &str, question: &str) -> bool {
+        is_faithful(reply, &self.must, &[&self.text, question])
+            && (!self.literal || format!(" {} ", plain(reply)).contains(&format!(" {} ", plain(&self.must))))
+    }
 }
 
 pub fn definitions() -> Value {
@@ -56,14 +70,14 @@ pub fn definitions() -> Value {
         "type": "function",
         "function": {
             "name": DATES,
-            "description": "Calendario. Úsalo para contar días, saber en qué día cae una fecha o sumar tiempo a hoy o a ahora.",
+            "description": "Calendario. Úsalo para decir la hora, contar días, saber en qué día cae una fecha o sumar tiempo a hoy o a ahora.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "operacion": {
                         "type": "string",
-                        "enum": ["dias_hasta", "dia_de_la_semana", "sumar"],
-                        "description": "dias_hasta: cuántos días faltan para una fecha o han pasado desde ella. dia_de_la_semana: en qué día cae. sumar: qué día u hora será dentro de un tiempo."
+                        "enum": ["hora", "dias_hasta", "dia_de_la_semana", "sumar"],
+                        "description": "hora: qué hora es. dias_hasta: cuántos días faltan para una fecha o han pasado desde ella. dia_de_la_semana: en qué día cae. sumar: qué día u hora será dentro de un tiempo."
                     },
                     "fecha": {
                         "type": "string",
@@ -83,7 +97,7 @@ pub fn run(name: &str, arguments: &Value, now: NaiveDateTime) -> Option<Result<F
     match name {
         CALCULATE => Some(arguments["expresion"].as_str().context("Falta la expresión").and_then(|expression| {
             let value = show(calculate(expression)?);
-            Ok(Found { text: format!("El resultado es {value}."), must: value })
+            Ok(Found::new(format!("El resultado es {value}."), value))
         })),
         DATES => Some(dates(arguments, now)),
         _ => None,
@@ -108,24 +122,29 @@ fn dates(arguments: &Value, now: NaiveDateTime) -> Result<Found> {
     let given = arguments["fecha"].as_str().filter(|d| !d.trim().is_empty());
     let date = given.map(|d| parse_date(d, today)).transpose()?;
     match arguments["operacion"].as_str().context("Falta la operación")? {
+        "hora" => {
+            let time = say_time(now.time());
+            let verb = if time.starts_with("la ") { "Es" } else { "Son" };
+            Ok(Found { text: format!("{verb} {time} {}.", part_of_day(now.time())), must: time, literal: true })
+        }
         "dias_hasta" => {
             let date = date.context("Falta la fecha")?;
             let days = (date - today).num_days();
             let when = say_date(date);
             let plural = if days.abs() == 1 { "" } else { "s" };
             Ok(match days {
-                0 => Found { text: format!("Es hoy, {when}."), must: "hoy".into() },
-                1.. => Found {
-                    text: format!("Falta{} {days} día{plural}: es el {when}.", if days == 1 { "" } else { "n" }),
-                    must: days_in_reply(days),
-                },
-                _ => Found { text: format!("Hace {} día{plural}: fue el {when}.", -days), must: days_in_reply(-days) },
+                0 => Found::new(format!("Es hoy, {when}."), "hoy"),
+                1.. => Found::new(
+                    format!("Falta{} {days} día{plural}: es el {when}.", if days == 1 { "" } else { "n" }),
+                    days_in_reply(days),
+                ),
+                _ => Found::new(format!("Hace {} día{plural}: fue el {when}.", -days), days_in_reply(-days)),
             })
         }
         "dia_de_la_semana" => {
             let date = date.context("Falta la fecha")?;
             let verb = if date < today { "cayó en" } else { "cae en" };
-            Ok(Found { text: format!("El {} {verb} {}.", day_and_year(date), weekday(date)), must: weekday(date).into() })
+            Ok(Found::new(format!("El {} {verb} {}.", day_and_year(date), weekday(date)), weekday(date)))
         }
         "sumar" => {
             let amount = arguments["cantidad"].as_i64().or_else(|| arguments["cantidad"].as_str()?.trim().parse().ok());
@@ -154,10 +173,11 @@ fn dates(arguments: &Value, now: NaiveDateTime) -> Result<Found> {
                     (false, false) => "Serán",
                 };
                 let day = if end.date() == today { String::new() } else { format!(" del {}", say_date(end.date())) };
-                return Ok(Found { text: format!("{verb} {time}{day}."), must: time });
+                let text = format!("{verb} {time} {}{day}.", part_of_day(end.time()));
+                return Ok(Found { text, must: time, literal: true });
             }
             let when = say_date(end.date());
-            Ok(Found { text: format!("{} {when}.", if past { "Fue el" } else { "Será el" }), must: end.day().to_string() })
+            Ok(Found::new(format!("{} {when}.", if past { "Fue el" } else { "Será el" }), end.day().to_string()))
         }
         other => bail!("No conozco la operación \"{other}\""),
     }
@@ -374,6 +394,18 @@ mod tests {
         assert_eq!(ask(json!({"operacion": "dia_de_la_semana", "fecha": "31-12"})).must, "jueves");
         for bad in ["31-02-2027", "31-02", "pronto", "5-13"] {
             assert!(dates(&json!({"operacion": "dias_hasta", "fecha": bad}), now()).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn la_hora_va_con_sus_palabras() {
+        let at = |h, m| dates(&json!({"operacion": "hora"}), now().date().and_hms_opt(h, m, 0).unwrap()).unwrap();
+        assert_eq!(at(0, 20).text, "Son las doce y veinte de la noche.");
+        let one = at(1, 12);
+        assert_eq!(one.text, "Es la una y doce de la madrugada.");
+        assert!(one.is_told_by("La una y doce, choom.", "¿Qué hora es?"));
+        for bad in ["Las una y doce.", "La 01:12.", "La una y doce del día 22.", "Tarde."] {
+            assert!(!one.is_told_by(bad, "¿Qué hora es?"), "{bad}");
         }
     }
 

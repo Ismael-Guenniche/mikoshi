@@ -26,7 +26,7 @@ fn spell(n: u32) -> String {
     }
 }
 
-/// La hora como se dice: "las doce y veinte de la noche", "la una menos cuarto de la tarde".
+/// La hora como se dice: "las doce y veinte", "la una menos cuarto".
 pub fn say_time(time: NaiveTime) -> String {
     let (hour, minute) = (time.hour(), time.minute());
     let (shown, rest) = match minute {
@@ -38,19 +38,24 @@ pub fn say_time(time: NaiveTime) -> String {
         _ => (hour + 1, format!(" menos {}", spell(60 - minute))),
     };
     let shown = shown % 24;
-    let part = match shown {
-        1..=5 => "de la madrugada",
-        6..=11 => "de la mañana",
-        12 => "del mediodía",
-        13..=20 => "de la tarde",
-        _ => "de la noche",
-    };
     let name = match shown % 12 {
         0 => "las doce".to_string(),
         1 => "la una".to_string(),
         h => format!("las {}", spell(h)),
     };
-    format!("{name}{rest} {part}")
+    format!("{name}{rest}")
+}
+
+/// "de la noche", para detrás de la hora que se dice: a las 20:45, "las nueve menos cuarto de la noche".
+pub fn part_of_day(time: NaiveTime) -> &'static str {
+    let shown = (time.hour() + u32::from(time.minute() > 34)) % 24;
+    match shown {
+        1..=5 => "de la madrugada",
+        6..=11 => "de la mañana",
+        12 => "del mediodía",
+        13..=20 => "de la tarde",
+        _ => "de la noche",
+    }
 }
 
 /// Un número como lo lee bien la voz: coma decimal y sin puntos de millar.
@@ -121,7 +126,8 @@ mod tests {
             (20, 37, "las nueve menos veintitrés de la noche"),
             (23, 58, "las doce menos dos de la noche"),
         ] {
-            assert_eq!(say_time(NaiveTime::from_hms_opt(h, m, 0).unwrap()), said);
+            let time = NaiveTime::from_hms_opt(h, m, 0).unwrap();
+            assert_eq!(format!("{} {}", say_time(time), part_of_day(time)), said);
         }
     }
 

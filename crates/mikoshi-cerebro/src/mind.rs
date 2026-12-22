@@ -1,9 +1,9 @@
-use crate::numbers::is_faithful;
+use crate::numbers::{part_of_day, plain};
 use crate::ollama::{Call, Message, Ollama, ToolCall};
 use crate::phrases::Phrases;
 use crate::tools::{self, Found};
 use anyhow::Result;
-use chrono::{Local, NaiveDateTime, Timelike};
+use chrono::{Local, NaiveDateTime};
 use serde_json::{json, Value};
 use std::cell::Cell;
 use std::ops::ControlFlow;
@@ -16,11 +16,11 @@ const RULES: &str = "\
 Lo que escribes se lee en voz alta. Contesta en una o dos frases cortas, sin listas, markdown ni emojis.
 
 Antes de contestar, decide quién responde:
-- Tú: saludos, despedidas, desahogos, charla, opiniones, hora y fecha, traducciones cortas, definiciones y cultura general que sepas seguro.
-- Las herramientas calcular y calcular_fecha: cualquier cuenta, porcentaje, cambio de unidades o fecha que haya que contar. Nunca calcules de cabeza.
+- Tú: saludos, despedidas, desahogos, charla, opiniones, la fecha de hoy, traducciones cortas, definiciones y cultura general que sepas seguro.
+- Las herramientas calcular y calcular_fecha: la hora, y cualquier cuenta, porcentaje, cambio de unidades o fecha que haya que contar. Nunca calcules de cabeza.
 - Claude, con la herramienta preguntar_a_claude: programar, depurar o explicar código; buscar en internet o cualquier dato actual (tiempo, noticias, precios, resultados, horarios); textos largos (redacciones, correos, resúmenes); planes, comparaciones y problemas de varios pasos; todo lo que trate de archivos o proyectos del usuario; y siempre que pida hablar con Claude.
 Si dudas de un dato, no te lo inventes: pásaselo a Claude. No digas que hay que preguntarle: usa la herramienta, y no escribas nada más.
-La hora y la fecha, solo si te las preguntan.";
+La fecha, solo si te la preguntan.";
 
 /// En qué ha quedado una pregunta.
 #[derive(Debug, PartialEq)]
@@ -37,12 +37,28 @@ pub enum Outcome {
 pub struct Mind {
     ollama: Ollama,
     personality: String,
+    /// Frases que no dice nunca, sin tildes ni signos, y la que dice si no le queda otra.
+    banned: Vec<String>,
+    instead: String,
     memory: Vec<Message>,
 }
 
 impl Mind {
     pub fn new(ollama: Ollama, personality: &str) -> Self {
-        Self { ollama, personality: personality.trim().to_string(), memory: Vec::new() }
+        Self {
+            ollama,
+            personality: personality.trim().to_string(),
+            banned: Vec::new(),
+            instead: String::new(),
+            memory: Vec::new(),
+        }
+    }
+
+    /// Se salta las frases que contengan algo de `banned`. Si se queda sin nada que decir, `instead`.
+    pub fn never_says(mut self, banned: &[String], instead: &str) -> Self {
+        self.banned = banned.iter().map(|b| plain(b)).filter(|b| !b.is_empty()).collect();
+        self.instead = instead.to_string();
+        self
     }
 
     /// Contesta o delega. `on_phrase` recibe cada frase en cuanto está entera; con `Break` se calla.
@@ -60,7 +76,13 @@ impl Mind {
         let mut phrases = Phrases::default();
         let mut said: Vec<String> = Vec::new();
         let stopped = Cell::new(false);
+        let mut skipped = false;
         let mut say = |phrase: String| {
+            let bare = plain(&phrase);
+            if self.banned.iter().any(|b| bare.contains(b.as_str())) {
+                skipped = true;
+                return ControlFlow::Continue(());
+            }
             stopped.set(on_phrase(&phrase).is_break());
             said.push(phrase);
             if stopped.get() { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
@@ -82,6 +104,11 @@ impl Mind {
                 }
                 Err(_) => unsolved = true,
             }
+        }
+
+        if skipped && said.is_empty() && delegated.is_none() && !self.instead.is_empty() {
+            stopped.set(on_phrase(&self.instead).is_break());
+            said.push(self.instead.clone());
         }
 
         let outcome = match delegated {
@@ -112,7 +139,7 @@ impl Mind {
             reply.push_str(text);
             ControlFlow::Continue(())
         });
-        if told.is_err() || !is_faithful(&reply, &found.must, &[&found.text, question]) {
+        if told.is_err() || !found.is_told_by(&reply, question) {
             reply = found.text.clone();
         }
         let mut phrases = Phrases::default();
@@ -142,7 +169,8 @@ fn system(personality: &str, now: NaiveDateTime) -> String {
 }
 
 fn today(now: NaiveDateTime) -> String {
-    format!("Hoy es {}. Son las {}:{:02}.", tools::say_date(now.date()), now.hour(), now.minute())
+    // Sin la hora exacta: el modelo la dice mal, así que tiene que pedirla.
+    format!("Hoy es {}. Es una hora {}.", tools::say_date(now.date()), part_of_day(now.time()))
 }
 
 /// Delegar, calcular y contar fechas.
@@ -266,6 +294,23 @@ mod tests {
     }
 
     #[test]
+    fn hay_frases_que_no_dice() {
+        const OFFER: &str = "{\"message\":{\"content\":\"Todo bien. ¿Qué necesitas?\"},\"done\":true}\n";
+        const ONLY: &str = "{\"message\":{\"content\":\"¿Y qué necesitas hoy?\"},\"done\":true}\n";
+        let (mind, _requests) = fake(&[OFFER, ONLY]);
+        let mut mind = mind.never_says(&["qué necesitas".into()], "Te escucho.");
+        let mut heard = Vec::new();
+        for _ in 0..2 {
+            let outcome = mind.ask("Hola", |p| {
+                heard.push(p.to_string());
+                ControlFlow::Continue(())
+            });
+            assert_eq!(outcome.unwrap(), Outcome::Answered);
+        }
+        assert_eq!(heard, ["Todo bien.", "Te escucho."]);
+    }
+
+    #[test]
     fn olvida_lo_mas_antiguo() {
         let mut mind = Mind::new(Ollama::new("", "", Duration::ZERO), "");
         (0..30).for_each(|i| mind.remember(&i.to_string(), "ok"));
@@ -276,6 +321,6 @@ mod tests {
     #[test]
     fn sabe_que_dia_es() {
         let now = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap().and_hms_opt(9, 5, 0).unwrap();
-        assert_eq!(today(now), "Hoy es lunes, 21 de diciembre de 2026. Son las 9:05.");
+        assert_eq!(today(now), "Hoy es lunes, 21 de diciembre de 2026. Es una hora de la mañana.");
     }
 }

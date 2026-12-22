@@ -36,6 +36,9 @@ pub struct Character {
     /// Instrucciones para el modelo de lenguaje (Fase 3).
     #[serde(rename = "personalidad")]
     pub personality: String,
+    /// Si una frase del modelo contiene algo de esto, no se dice.
+    #[serde(rename = "nunca_dice", default)]
+    pub never_says: Vec<String>,
 }
 
 impl Character {

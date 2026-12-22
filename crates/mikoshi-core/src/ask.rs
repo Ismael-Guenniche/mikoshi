@@ -13,7 +13,7 @@ use std::time::Instant;
 /// La mente de un personaje: el modelo local con su personalidad.
 fn mind(config: &Config, character: &Character) -> Mind {
     let ollama = Ollama::new(&config.brain.url, &config.brain.model, config.conversation.sleep_after());
-    Mind::new(ollama, &character.personality)
+    Mind::new(ollama, &character.personality).never_says(&character.never_says, &character.greetings[0])
 }
 
 pub fn ask(text: Option<&str>, who: Option<&str>) -> Result<()> {
