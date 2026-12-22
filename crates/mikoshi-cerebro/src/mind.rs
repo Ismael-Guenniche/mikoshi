@@ -1,7 +1,9 @@
-use crate::ollama::{Message, Ollama};
+use crate::numbers::is_faithful;
+use crate::ollama::{Call, Message, Ollama, ToolCall};
 use crate::phrases::Phrases;
+use crate::tools::{self, Found};
 use anyhow::Result;
-use chrono::{Datelike, Local, NaiveDateTime, Timelike};
+use chrono::{Local, NaiveDateTime, Timelike};
 use serde_json::{json, Value};
 use std::cell::Cell;
 use std::ops::ControlFlow;
@@ -14,7 +16,8 @@ const RULES: &str = "\
 Lo que escribes se lee en voz alta. Contesta en una o dos frases cortas, sin listas, markdown ni emojis.
 
 Antes de contestar, decide quién responde:
-- Tú: saludos, despedidas, desahogos, charla, opiniones, hora y fecha, cuentas sencillas, traducciones cortas, definiciones y cultura general que sepas seguro.
+- Tú: saludos, despedidas, desahogos, charla, opiniones, hora y fecha, traducciones cortas, definiciones y cultura general que sepas seguro.
+- Las herramientas calcular y calcular_fecha: cualquier cuenta, porcentaje, cambio de unidades o fecha que haya que contar. Nunca calcules de cabeza.
 - Claude, con la herramienta preguntar_a_claude: programar, depurar o explicar código; buscar en internet o cualquier dato actual (tiempo, noticias, precios, resultados, horarios); textos largos (redacciones, correos, resúmenes); planes, comparaciones y problemas de varios pasos; todo lo que trate de archivos o proyectos del usuario; y siempre que pida hablar con Claude.
 Si dudas de un dato, no te lo inventes: pásaselo a Claude. No digas que hay que preguntarle: usa la herramienta, y no escribas nada más.
 La hora y la fecha, solo si te las preguntan.";
@@ -49,7 +52,8 @@ impl Mind {
             self.remember(question, "");
             return Ok(Outcome::AskClaude(question.to_string()));
         }
-        let mut messages = vec![Message::new("system", system(&self.personality, Local::now().naive_local()))];
+        let now = Local::now().naive_local();
+        let mut messages = vec![Message::new("system", system(&self.personality, now))];
         messages.extend(self.memory.iter().cloned());
         messages.push(Message::new("user", question));
 
@@ -61,11 +65,22 @@ impl Mind {
             said.push(phrase);
             if stopped.get() { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
         };
-        let calls = self.ollama.chat(&messages, &tools(), |text| phrases.push(text).into_iter().try_for_each(&mut say))?;
+        let calls = self.ollama.chat(&messages, &definitions(), |text| phrases.push(text).into_iter().try_for_each(&mut say))?;
         let delegated = calls.iter().find(|c| c.name == DELEGATE);
         if delegated.is_none() && !stopped.get() {
             if let Some(rest) = phrases.finish() {
                 let _ = say(rest);
+            }
+        }
+        let worked_out = calls.iter().find_map(|c| Some((c, tools::run(&c.name, &c.arguments, now)?)));
+        let mut unsolved = false;
+        if let (None, false, Some((call, found))) = (delegated, stopped.get(), worked_out) {
+            match found {
+                Ok(found) => {
+                    let reply = self.tell(messages, question, call, &found);
+                    let _ = reply.into_iter().try_for_each(&mut say);
+                }
+                Err(_) => unsolved = true,
             }
         }
 
@@ -76,11 +91,34 @@ impl Mind {
                 call.arguments["pregunta"].as_str().filter(|q| !q.trim().is_empty()).unwrap_or(question).to_string(),
             ),
             // "Eso, pregúntaselo a Claude": ha delegado de palabra, sin usar la herramienta.
+            // La cuenta que pedía no tiene sentido: que la haga quien sepa.
+            None if unsolved => Outcome::AskClaude(question.to_string()),
             None if said.iter().any(|p| names_claude(p)) => Outcome::AskClaude(question.to_string()),
             None => Outcome::Answered,
         };
         self.remember(question, &said.join(" "));
         Ok(outcome)
+    }
+
+    /// Cuenta un resultado con la personalidad del personaje. Si el modelo cambia el número o
+    /// falla, se dice la frase del código.
+    fn tell(&self, mut messages: Vec<Message>, question: &str, call: &Call, found: &Found) -> Vec<String> {
+        let mut request = Message::new("assistant", "");
+        request.tool_calls.push(ToolCall { function: call.clone() });
+        messages.push(request);
+        messages.push(Message::new("tool", format!("{} Di este resultado en una frase, con las mismas cifras.", found.text)));
+        let mut reply = String::new();
+        let told = self.ollama.chat(&messages, &json!([]), |text| {
+            reply.push_str(text);
+            ControlFlow::Continue(())
+        });
+        if told.is_err() || !is_faithful(&reply, &found.must, &[&found.text, question]) {
+            reply = found.text.clone();
+        }
+        let mut phrases = Phrases::default();
+        let mut all = phrases.push(&reply);
+        all.extend(phrases.finish());
+        all
     }
 
     fn remember(&mut self, question: &str, answer: &str) {
@@ -104,24 +142,12 @@ fn system(personality: &str, now: NaiveDateTime) -> String {
 }
 
 fn today(now: NaiveDateTime) -> String {
-    const DAYS: [&str; 7] = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
-    const MONTHS: [&str; 12] = [
-        "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
-        "noviembre", "diciembre",
-    ];
-    format!(
-        "Hoy es {} {} de {} de {}. Son las {}:{:02}.",
-        DAYS[now.weekday().num_days_from_monday() as usize],
-        now.day(),
-        MONTHS[now.month0() as usize],
-        now.year(),
-        now.hour(),
-        now.minute()
-    )
+    format!("Hoy es {}. Son las {}:{:02}.", tools::say_date(now.date()), now.hour(), now.minute())
 }
 
-fn tools() -> Value {
-    json!([{
+/// Delegar, calcular y contar fechas.
+fn definitions() -> Value {
+    let mut all = json!([{
         "type": "function",
         "function": {
             "name": DELEGATE,
@@ -137,7 +163,11 @@ fn tools() -> Value {
                 "required": ["pregunta"]
             }
         }
-    }])
+    }]);
+    if let (Value::Array(all), Value::Array(more)) = (&mut all, tools::definitions()) {
+        all.extend(more);
+    }
+    all
 }
 
 #[cfg(test)]
@@ -208,6 +238,27 @@ mod tests {
     }
 
     #[test]
+    fn el_resultado_lo_da_el_codigo() {
+        const SUM: &str = "{\"message\":{\"tool_calls\":[{\"function\":{\"name\":\"calcular\",\"arguments\":{\"expresion\":\"15% * 80\"}}}]},\"done\":true}\n";
+        const RIGHT: &str = "{\"message\":{\"content\":\"Doce, choom.\"},\"done\":true}\n";
+        const WRONG: &str = "{\"message\":{\"content\":\"Ocho, choom.\"},\"done\":true}\n";
+        const NONSENSE: &str = "{\"message\":{\"tool_calls\":[{\"function\":{\"name\":\"calcular\",\"arguments\":{\"expresion\":\"x\"}}}]},\"done\":true}\n";
+        let (mut mind, requests) = fake(&[SUM, RIGHT, SUM, WRONG, NONSENSE]);
+        let mut heard = Vec::new();
+        for expected in [Outcome::Answered, Outcome::Answered, Outcome::AskClaude("¿15 % de 80?".into())] {
+            let outcome = mind.ask("¿15 % de 80?", |p| {
+                heard.push(p.to_string());
+                ControlFlow::Continue(())
+            });
+            assert_eq!(outcome.unwrap(), expected);
+        }
+        assert_eq!(heard, ["Doce, choom.", "El resultado es 12."]);
+        let told = &requests.join().unwrap()[1]["messages"];
+        assert_eq!(told[2]["tool_calls"][0]["function"]["name"], "calcular");
+        assert!(told[3]["content"].as_str().unwrap().contains("es 12."));
+    }
+
+    #[test]
     fn se_calla_si_le_cortan_y_recuerda_solo_lo_dicho() {
         let (mut mind, _requests) = fake(&[TWO]);
         assert_eq!(mind.ask("Cuenta", |_| ControlFlow::Break(())).unwrap(), Outcome::Interrupted);
@@ -225,6 +276,6 @@ mod tests {
     #[test]
     fn sabe_que_dia_es() {
         let now = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap().and_hms_opt(9, 5, 0).unwrap();
-        assert_eq!(today(now), "Hoy es lunes 21 de diciembre de 2026. Son las 9:05.");
+        assert_eq!(today(now), "Hoy es lunes, 21 de diciembre de 2026. Son las 9:05.");
     }
 }

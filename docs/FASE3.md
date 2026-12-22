@@ -17,7 +17,7 @@ Batería de 40 preguntas (`crates/mikoshi-core/pruebas/router.toml`), dos vuelta
 - Con el modelo cargado, la primera frase sale en 0,2-0,9 s. Cargarlo en frío tardó casi 2 min la primera vez.
 - Ocupa 3,1 GB de VRAM.
 - Si nombras a Claude, va a Claude sin preguntar al modelo. Si el modelo dice "pregúntale a Claude" sin usar la herramienta, también cuenta.
-- La batería mide el reparto, no si la respuesta es cierta. **Falla cuentas**: 15 % de 80 = "ocho", 12 × 12 = "ciento veinticuatro", y los días que faltan para Navidad.
+- La batería mide el reparto, no si la respuesta es cierta. Fallaba cuentas (15 % de 80 = "ocho"), y ahora las hace el código: herramientas `calcular` y `calcular_fecha`. Si el modelo cambia el número al decirlo, se dice la frase del código.
 
 Mikoshi deja de repetir y empieza a pensar: un modelo local decide quién contesta y despierta a esa alma.
 

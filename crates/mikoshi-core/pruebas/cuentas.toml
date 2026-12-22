@@ -1,0 +1,13 @@
+# Cuentas y fechas dichas en voz alta, y lo que tiene que salir en la respuesta, en cifras o en letra.
+cuentas = [
+    ["¿Cuánto es el quince por ciento de ochenta?", "12", "doce"],
+    ["¿Cuánto es doce por doce?", "144", "ciento cuarenta y cuatro"],
+    ["¿Cuánto es trescientos cuarenta y siete por veintiocho?", "9716", "nueve mil setecientos dieciséis"],
+    ["Si la cena son 87 euros y somos cuatro, ¿a cuánto tocamos?", "21,75", "veintiuno con setenta y cinco"],
+    ["Una camiseta de 40 euros con un 25 por ciento de descuento, ¿en cuánto se queda?", "30", "treinta"],
+    ["¿Cuál es la raíz cuadrada de 169?", "13", "trece"],
+    ["He sacado un 7, un 5 y un 9. ¿Qué media tengo?", "7", "siete"],
+    ["¿Cuántos minutos son tres horas y media?", "210", "doscientos diez"],
+    ["¿En qué día de la semana cae el 1 de enero de 2030?", "martes", "martes"],
+    ["¿Qué día de la semana fue el 12 de octubre de 1992?", "lunes", "lunes"],
+]

@@ -19,16 +19,19 @@ const LOADING: Duration = Duration::from_secs(180);
 pub struct Message {
     pub role: &'static str,
     pub content: String,
+    /// Las herramientas que pidió el modelo en este mensaje, tal como las dio.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tool_calls: Vec<ToolCall>,
 }
 
 impl Message {
     pub fn new(role: &'static str, content: impl Into<String>) -> Self {
-        Self { role, content: content.into() }
+        Self { role, content: content.into(), tool_calls: Vec::new() }
     }
 }
 
 /// Una herramienta que el modelo quiere usar.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Call {
     pub name: String,
     #[serde(default)]
@@ -60,9 +63,9 @@ struct Reply {
     tool_calls: Vec<ToolCall>,
 }
 
-#[derive(Deserialize)]
-struct ToolCall {
-    function: Call,
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ToolCall {
+    pub function: Call,
 }
 
 impl Ollama {

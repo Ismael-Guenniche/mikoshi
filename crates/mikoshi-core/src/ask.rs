@@ -114,4 +114,32 @@ mod tests {
             assert!(right * 10 >= total * 9, "{} reparte bien {right} de {total}", character.name);
         }
     }
+
+    /// Necesita Ollama. A mano: `cargo test --release -p mikoshi-core cuentas -- --ignored --nocapture`
+    #[test]
+    #[ignore = "necesita Ollama"]
+    fn acierta_las_cuentas() {
+        #[derive(Deserialize)]
+        struct Sums {
+            cuentas: Vec<[String; 3]>,
+        }
+        let sums: Sums = toml::from_str(include_str!("../pruebas/cuentas.toml")).unwrap();
+        let config = Config::load(Path::new("../../config/mikoshi.toml")).unwrap();
+        let mut wrong = 0;
+        for character in characters::load().unwrap() {
+            for [question, digits, words] in &sums.cuentas {
+                let mut said = String::new();
+                let outcome = mind(&config, &character).ask(question, |phrase| {
+                    said += phrase;
+                    said.push(' ');
+                    ControlFlow::Continue(())
+                });
+                let text = said.to_lowercase();
+                let ok = outcome.unwrap() == Outcome::Answered && (text.contains(digits.as_str()) || text.contains(words.as_str()));
+                wrong += usize::from(!ok);
+                println!("{} {question} → {said}", if ok { "bien" } else { "MAL " });
+            }
+        }
+        assert_eq!(wrong, 0);
+    }
 }

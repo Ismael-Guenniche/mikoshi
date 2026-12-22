@@ -92,7 +92,7 @@ Necesita Ollama en marcha con el modelo de `[cerebro]` en `config/mikoshi.toml` 
 - `mikoshi preguntar "¿Cuál es la capital de Francia?"` contesta una vez.
 - `mikoshi preguntar -p johnny` conversa: una pregunta por línea, y recuerda lo anterior. Línea vacía para salir.
 
-El modelo local contesta lo fácil y dice qué le toca a Claude, que aún no está conectado. Con las cuentas falla a menudo.
+El modelo local contesta lo fácil y dice qué le toca a Claude, que aún no está conectado. Las cuentas y las fechas las hace el código: el modelo solo elige la operación.
 La batería del router está en `crates/mikoshi-core/pruebas/router.toml`: `cargo test --release -p mikoshi-core reparte -- --ignored --nocapture`.
 
 ### Personajes
