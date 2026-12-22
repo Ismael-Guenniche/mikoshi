@@ -1,6 +1,6 @@
 # Plan Fase 3 — El router
 
-**Estado:** hechos los pasos 1 a 3 (texto, sin voz). Los pasos 4 a 8 esperan a que Ismael pruebe el eco con sus cascos.
+**Estado:** hechos los pasos 1 a 4 (texto, sin voz). El 5 (Antigravity), más adelante. Los pasos 6 a 8 están en la rama `cerebro-voz` y esperan a que Ismael pruebe el eco con sus cascos.
 
 ## Decidido por Ismael
 - P1 D: local y Claude; Antigravity, más adelante.
@@ -12,8 +12,16 @@
 - P7 C: silencio de fin de frase configurable.
 - P8 A: sin memoria entre conversaciones.
 
+## Claude Code (paso 4)
+- Va con la suscripción. Se le quitan las variables `ANTHROPIC_*`: con una clave de API en el entorno, cobraría por uso.
+- Solo tiene `Read`, `Glob`, `Grep` y `WebSearch`, y solo lee `carpeta_claude`. Sin tus ajustes, plugins, hooks ni servidores MCP.
+- La primera línea de su respuesta es el resumen hablado, con el tono del personaje. El resto va a la consola.
+- Al pararlo muere el proceso y todo lo que haya abierto, también si Mikoshi se cierra de golpe.
+- Llega la pregunta literal y lo hablado antes, no la versión del modelo local, que la deformaba.
+
 ## Resultado del router
 Batería de 40 preguntas (`crates/mikoshi-core/pruebas/router.toml`), dos vueltas por personaje: **39 y 40 de 40, los dos**. El prompt se ajustó con esas mismas preguntas, así que con otras saldrá algo peor.
+- **Con 20 preguntas nuevas**, sin ajustar el prompt con ellas (`router_nuevas.toml`): 118 aciertos de 120 en tres vueltas por los dos personajes (98 %).
 - Con el modelo cargado, la primera frase sale en 0,2-0,9 s. Cargarlo en frío tardó casi 2 min la primera vez.
 - Ocupa 3,1 GB de VRAM.
 - Si nombras a Claude, va a Claude sin preguntar al modelo. Si el modelo dice "pregúntale a Claude" sin usar la herramienta, también cuenta.

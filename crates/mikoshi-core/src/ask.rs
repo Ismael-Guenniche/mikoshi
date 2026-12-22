@@ -4,11 +4,16 @@ use crate::characters::{self, Character};
 use crate::config::Config;
 use crate::CONFIG;
 use anyhow::Result;
-use mikoshi_cerebro::{Mind, Ollama, Outcome};
+use mikoshi_cerebro::{Claude, Mind, Ollama, Outcome};
 use std::io::{self, BufRead, Write};
 use std::ops::ControlFlow;
 use std::path::Path;
 use std::time::Instant;
+
+pub fn claude(config: &Config) -> Claude {
+    let brain = &config.brain;
+    Claude::new(&brain.claude, &brain.claude_model, Path::new(&brain.claude_folder))
+}
 
 /// La mente de un personaje: el modelo local con su personalidad.
 fn mind(config: &Config, character: &Character) -> Mind {
@@ -21,8 +26,9 @@ pub fn ask(text: Option<&str>, who: Option<&str>) -> Result<()> {
     let characters = characters::load()?;
     let character = &characters[characters::find(&characters, who)?];
     let mut mind = mind(&config, character);
+    let claude = claude(&config);
     if let Some(text) = text {
-        return answer(&mut mind, &character.name, text);
+        return answer(&mut mind, &claude, &character.name, text);
     }
     println!("Línea vacía para salir.");
     loop {
@@ -33,13 +39,13 @@ pub fn ask(text: Option<&str>, who: Option<&str>) -> Result<()> {
             return Ok(());
         }
         // Un fallo no acaba la conversación: puede que Ollama solo esté arrancando.
-        if let Err(e) = answer(&mut mind, &character.name, line.trim()) {
+        if let Err(e) = answer(&mut mind, &claude, &character.name, line.trim()) {
             eprintln!("{e:#}");
         }
     }
 }
 
-fn answer(mind: &mut Mind, name: &str, question: &str) -> Result<()> {
+fn answer(mind: &mut Mind, claude: &Claude, name: &str, question: &str) -> Result<()> {
     let start = Instant::now();
     let mut first = None;
     let outcome = mind.ask(question, |phrase| {
@@ -48,13 +54,36 @@ fn answer(mind: &mut Mind, name: &str, question: &str) -> Result<()> {
         ControlFlow::Continue(())
     })?;
     if let Outcome::AskClaude(question) = outcome {
-        println!("{name}: esto es para Claude, que aún no está conectado: \"{question}\"");
+        return delegate(mind, claude, name, &question);
     }
     println!(
         "[primera frase en {} ms, todo en {} ms]",
         first.unwrap_or_else(|| start.elapsed()).as_millis(),
         start.elapsed().as_millis()
     );
+    Ok(())
+}
+
+/// Pregunta a Claude, si le dan permiso: gasta cuota de la suscripción.
+fn delegate(mind: &mut Mind, claude: &Claude, name: &str, question: &str) -> Result<()> {
+    print!("Esto es para Claude y gasta cuota de tu suscripción. ¿Se lo pregunto? (s/n) ");
+    io::stdout().flush()?;
+    let mut reply = String::new();
+    io::stdin().lock().read_line(&mut reply)?;
+    if !matches!(reply.trim().to_lowercase().as_str(), "s" | "si" | "sí") {
+        println!("No se lo pregunto.");
+        return Ok(());
+    }
+    let start = Instant::now();
+    let answer = mind.ask_claude(
+        claude,
+        question,
+        |summary| println!("{name}: {summary}\n[resumen en {} ms]", start.elapsed().as_millis()),
+        || false,
+    )?;
+    if let Some(answer) = answer {
+        println!("\n── Claude ──\n{}\n────────────\n[todo en {} ms]", answer.full, start.elapsed().as_millis());
+    }
     Ok(())
 }
 

@@ -11,7 +11,7 @@ Núcleo en **Rust** (ligero y siempre encendido) + servicios en **Python** para 
 - [x] Fase 0: workspace de Cargo
 - [x] Fase 1: captura de micro + wake word "Mikoshi" (rustpotter)
 - [x] Fase 2: conversación en tiempo real (Whisper + Piper + voz robótica) — falta probarla con voz real
-- [ ] Fase 3: router híbrido (Ollama → Claude Code CLI) — hecho el texto (`mikoshi preguntar`); falta Claude y la voz
+- [ ] Fase 3: router híbrido (Ollama → Claude Code CLI) — hecho por escrito (`mikoshi preguntar`); falta la voz
 - [ ] Fase 4: herramientas y permisos
 - [ ] Fase 5: interfaz Tauri (bandeja, burbuja, panel)
 - [ ] Fase 6: doblaje IA, recordatorios, Aules
@@ -92,7 +92,9 @@ Necesita Ollama en marcha con el modelo de `[cerebro]` en `config/mikoshi.toml` 
 - `mikoshi preguntar "¿Cuál es la capital de Francia?"` contesta una vez.
 - `mikoshi preguntar -p johnny` conversa: una pregunta por línea, y recuerda lo anterior. Línea vacía para salir.
 
-El modelo local contesta lo fácil y dice qué le toca a Claude, que aún no está conectado. Las cuentas y las fechas las hace el código: el modelo solo elige la operación.
+El modelo local contesta lo fácil y lo difícil se lo pasa a Claude Code, que tiene que estar instalado y con tu sesión. Antes pregunta: gasta cuota de tu suscripción.
+Claude puede buscar en internet y leer `carpeta_claude` (en `config/mikoshi.toml`). No puede escribir archivos ni ejecutar nada.
+Las cuentas y las fechas las hace el código: el modelo solo elige la operación.
 La batería del router está en `crates/mikoshi-core/pruebas/router.toml`: `cargo test --release -p mikoshi-core reparte -- --ignored --nocapture`.
 
 ### Personajes
@@ -133,7 +135,7 @@ Si lee mal una palabra, añádela a `[pronunciacion]` en `config/mikoshi.toml`.
 crates/
   mikoshi-audio/   micro (cpal), grabación, wake word (rustpotter)
   mikoshi-voz/     oído (cancelación de eco, Silero VAD, Whisper), voz (Piper), filtro robótico y reproducción
-  mikoshi-cerebro/ cliente de Ollama, router y personalidad: texto que entra, frases que salen
+  mikoshi-cerebro/ clientes de Ollama y Claude Code, router, cuentas y personalidad: texto que entra, frases que salen
   mikoshi-core/    binario `mikoshi`: proceso residente y proceso de conversación
 config/           ajustes (mikoshi.toml), personajes (personajes.toml) y presets de voz (robot.toml)
 services/         servicios Python (fases siguientes)

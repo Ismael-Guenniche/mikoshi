@@ -105,7 +105,12 @@ pub fn definitions() -> Value {
 pub fn fits(name: &str, context: &str) -> bool {
     match name {
         CALCULATE => has_numbers(context),
-        TIME => plain(context).split(' ').any(|w| ["hora", "horas", "tarde", "temprano", "reloj"].contains(&w)),
+        // "¿Qué hora será dentro de un rato?" es del calendario.
+        TIME => {
+            let words = plain(context);
+            let any = |list: &[&str]| words.split(' ').any(|w| list.contains(&w));
+            any(&["hora", "horas", "tarde", "temprano", "reloj"]) && !any(&["sera", "seran", "dentro", "falta", "faltan"])
+        }
         _ => true,
     }
 }
@@ -429,6 +434,7 @@ mod tests {
     fn cada_herramienta_a_lo_suyo() {
         assert!(fits(CALCULATE, "¿Cuánto es doce por doce?") && !fits(CALCULATE, "¿Cuántos días tiene febrero?"));
         assert!(fits(TIME, "¿Tienes hora?") && !fits(TIME, "Me aburro."));
+        assert!(!fits(TIME, "¿Qué hora será en media hora?"));
     }
 
     #[test]

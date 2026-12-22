@@ -24,6 +24,11 @@ vocabulario = ["Mikoshi", "Johnny", "Silverhand", "choom", "Night City"]
 # Modelo local que contesta lo fácil y decide qué va a Claude. Tiene que estar en `ollama list`
 modelo = "qwen3.5:4b"
 ollama = "http://127.0.0.1:11434"
+# Claude Code, para lo difícil. Gasta cuota de tu suscripción, y siempre pregunta antes
+claude = "claude"
+modelo_claude = "sonnet"
+# La única carpeta que Claude puede leer. No puede escribir en ninguna. Si pones otra, con barras normales: "C:/Users/..."
+carpeta_claude = "cache/claude"
 
 # Cómo decirle a la voz las palabras que lee mal: con otra grafía o con fonemas entre [[ ]].
 [pronunciacion]

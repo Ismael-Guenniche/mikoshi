@@ -30,11 +30,24 @@ pub struct Brain {
     pub model: String,
     #[serde(rename = "ollama")]
     pub url: String,
+    /// El programa de Claude Code.
+    pub claude: String,
+    #[serde(rename = "modelo_claude")]
+    pub claude_model: String,
+    /// Lo único que Claude puede leer.
+    #[serde(rename = "carpeta_claude")]
+    pub claude_folder: String,
 }
 
 impl Default for Brain {
     fn default() -> Self {
-        Self { model: "qwen3.5:4b".into(), url: "http://127.0.0.1:11434".into() }
+        Self {
+            model: "qwen3.5:4b".into(),
+            url: "http://127.0.0.1:11434".into(),
+            claude: "claude".into(),
+            claude_model: "sonnet".into(),
+            claude_folder: "cache/claude".into(),
+        }
     }
 }
 

@@ -1,3 +1,4 @@
+use crate::claude::{Answer, Claude};
 use crate::numbers::{part_of_day, plain};
 use crate::ollama::{Call, Message, Ollama, ToolCall};
 use crate::phrases::Phrases;
@@ -133,6 +134,27 @@ impl Mind {
         };
         self.remember(question, &said.join(" "));
         Ok(outcome)
+    }
+
+    /// Le hace a Claude la pregunta que `ask` acaba de delegar. Gasta cuota: avisa antes.
+    /// `None` si `stop` lo ha parado.
+    pub fn ask_claude(
+        &mut self,
+        claude: &Claude,
+        question: &str,
+        on_summary: impl FnMut(&str),
+        stop: impl Fn() -> bool,
+    ) -> Result<Option<Answer>> {
+        // La pregunta ya está en la memoria, al final.
+        let before = match self.memory.iter().rposition(|m| m.content == question) {
+            Some(i) => &self.memory[..i],
+            None => &self.memory[..],
+        };
+        let answer = claude.ask(question, before, &self.personality, on_summary, stop)?;
+        if let Some(answer) = &answer {
+            self.memory.push(Message::new("assistant", answer.summary.clone()));
+        }
+        Ok(answer)
     }
 
     /// Cuenta un resultado con la personalidad del personaje. Si el modelo cambia el número o

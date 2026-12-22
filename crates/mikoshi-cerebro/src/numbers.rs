@@ -15,6 +15,8 @@ const BIG: [&str; 16] = [
     "ochocientos", "novecientos", "mil", "millon", "millones", "medio", "media", "docena",
 ];
 
+const WEEKDAYS: [&str; 7] = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"];
+
 /// De 0 a 99.
 fn spell(n: u32) -> String {
     match n {
@@ -105,11 +107,16 @@ pub fn has_numbers(text: &str) -> bool {
     !numbers(text).is_empty()
 }
 
-/// `reply` dice el resultado (`must`) y ningún número que no esté en `known`.
-pub fn is_faithful(reply: &str, must: &str, known: &[&str]) -> bool {
-    let known: Vec<String> = known.iter().flat_map(|t| numbers(t)).collect();
+/// `reply` dice el resultado (`must`) y ningún número ni día de la semana que no esté en `known_texts`.
+pub fn is_faithful(reply: &str, must: &str, known_texts: &[&str]) -> bool {
+    let known: Vec<String> = known_texts.iter().flat_map(|t| numbers(t)).collect();
     let said = numbers(reply);
     let wanted = numbers(must);
+    let days = |text: &str| -> Vec<&str> { WEEKDAYS.into_iter().filter(|d| plain(text).split(' ').any(|w| w == *d)).collect() };
+    let known_days: Vec<&str> = known_texts.iter().flat_map(|t| days(t)).collect();
+    if days(reply).iter().any(|d| !known_days.contains(d)) {
+        return false;
+    }
     let has_words = wanted.is_empty() && plain(reply).contains(&plain(must));
     (has_words || (!wanted.is_empty() && wanted.iter().all(|n| said.contains(n)))) && said.iter().all(|n| known.contains(n))
 }
@@ -150,6 +157,7 @@ mod tests {
         for bad in ["Ocho.", "Fácil, choom.", "12, o sea ciento veinte.", "Son 12,5.", "Doce y medio."] {
             assert!(!is_faithful(bad, "12", &known), "{bad}");
         }
+        assert!(!is_faithful("12, y hoy es lunes.", "12", &known));
         assert!(is_faithful("Cae en viernes.", "viernes", &["es viernes"]));
         assert!(!is_faithful("Cae en jueves.", "viernes", &["es viernes"]));
     }

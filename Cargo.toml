@@ -23,6 +23,7 @@ ctrlc = "3"
 sonora = "0.3"
 # Solo habla con Ollama, en este PC: sin TLS
 ureq = { version = "3", default-features = false }
+win32job = "2"
 whisper-rs = "0.16.0"
 windows = { version = "0.62.2", features = ["Media_Core", "Media_SpeechSynthesis", "Storage_Streams", "Foundation_Collections"] }
 mikoshi-audio = { path = "crates/mikoshi-audio" }
