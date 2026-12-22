@@ -17,7 +17,7 @@ Lo que escribes se lee en voz alta. Contesta en una o dos frases cortas, sin lis
 
 Antes de contestar, decide quién responde:
 - Tú: saludos, despedidas, desahogos, charla, opiniones, la fecha de hoy, traducciones cortas, definiciones y cultura general que sepas seguro.
-- Las herramientas calcular y calcular_fecha: la hora, y cualquier cuenta, porcentaje, cambio de unidades o fecha que haya que contar. Nunca calcules de cabeza.
+- Las herramientas decir_hora, calcular y calcular_fecha: la hora, y cualquier cuenta, porcentaje, cambio de unidades o fecha que haya que contar. Nunca calcules de cabeza.
 - Claude, con la herramienta preguntar_a_claude: programar, depurar o explicar código; buscar en internet o cualquier dato actual (tiempo, noticias, precios, resultados, horarios); textos largos (redacciones, correos, resúmenes); planes, comparaciones y problemas de varios pasos; todo lo que trate de archivos o proyectos del usuario; y siempre que pida hablar con Claude.
 Si dudas de un dato, no te lo inventes: pásaselo a Claude. No digas que hay que preguntarle: usa la herramienta, y no escribas nada más.
 La fecha, solo si te la preguntan.";
@@ -87,14 +87,24 @@ impl Mind {
             said.push(phrase);
             if stopped.get() { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
         };
-        let calls = self.ollama.chat(&messages, &definitions(), |text| phrases.push(text).into_iter().try_for_each(&mut say))?;
+        let recent = self.memory.iter().rev().take(2).map(|m| m.content.as_str());
+        let context = recent.chain([question]).collect::<Vec<_>>().join(" ");
+        let mut tools = definitions();
+        let calls = loop {
+            let calls = self.ollama.chat(&messages, &tools, |text| phrases.push(text).into_iter().try_for_each(&mut say))?;
+            // Una herramienta que no pinta nada: otra vez, sin ella.
+            match calls.iter().find(|c| !tools::fits(&c.name, &context)) {
+                Some(call) if !stopped.get() && remove(&mut tools, &call.name) => {}
+                _ => break calls,
+            }
+        };
         let delegated = calls.iter().find(|c| c.name == DELEGATE);
         if delegated.is_none() && !stopped.get() {
             if let Some(rest) = phrases.finish() {
                 let _ = say(rest);
             }
         }
-        let worked_out = calls.iter().find_map(|c| Some((c, tools::run(&c.name, &c.arguments, now)?)));
+        let worked_out = calls.iter().find_map(|c| Some((c, tools::run(&c.name, &c.arguments, question, now)?)));
         let mut unsolved = false;
         if let (None, false, Some((call, found))) = (delegated, stopped.get(), worked_out) {
             match found {
@@ -113,10 +123,8 @@ impl Mind {
 
         let outcome = match delegated {
             _ if stopped.get() => Outcome::Interrupted,
-            // Si se olvida de copiar la pregunta, vale la original.
-            Some(call) => Outcome::AskClaude(
-                call.arguments["pregunta"].as_str().filter(|q| !q.trim().is_empty()).unwrap_or(question).to_string(),
-            ),
+            // Con las palabras de la persona: el modelo, al copiarlas, convierte "DAW" en audio.
+            Some(_) => Outcome::AskClaude(question.to_string()),
             // "Eso, pregúntaselo a Claude": ha delegado de palabra, sin usar la herramienta.
             // La cuenta que pedía no tiene sentido: que la haga quien sepa.
             None if unsolved => Outcome::AskClaude(question.to_string()),
@@ -173,6 +181,14 @@ fn today(now: NaiveDateTime) -> String {
     format!("Hoy es {}. Es una hora {}.", tools::say_date(now.date()), part_of_day(now.time()))
 }
 
+/// Quita una herramienta. `false` si ya no estaba.
+fn remove(tools: &mut Value, name: &str) -> bool {
+    let Value::Array(all) = tools else { return false };
+    let before = all.len();
+    all.retain(|t| t["function"]["name"] != name);
+    all.len() < before
+}
+
 /// Delegar, calcular y contar fechas.
 fn definitions() -> Value {
     let mut all = json!([{
@@ -183,10 +199,7 @@ fn definitions() -> Value {
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "pregunta": {
-                        "type": "string",
-                        "description": "Lo que pide el usuario, completo y entendible sin el resto de la conversación."
-                    }
+                    "pregunta": { "type": "string", "description": "Lo que pide el usuario." }
                 },
                 "required": ["pregunta"]
             }
@@ -246,7 +259,7 @@ mod tests {
         assert_eq!(first.unwrap(), Outcome::Answered);
         assert_eq!(heard, ["Uno.", "Dos y medio."]);
         let second = mind.ask("¿Y lloverá?", |_| panic!("no hay nada que decir"));
-        assert_eq!(second.unwrap(), Outcome::AskClaude("¿Lloverá en Madrid?".into()));
+        assert_eq!(second.unwrap(), Outcome::AskClaude("¿Y lloverá?".into()));
 
         let sent = &requests.join().unwrap()[1]["messages"];
         assert!(sent[0]["content"].as_str().unwrap().contains("Eres frío."));
@@ -284,6 +297,22 @@ mod tests {
         let told = &requests.join().unwrap()[1]["messages"];
         assert_eq!(told[2]["tool_calls"][0]["function"]["name"], "calcular");
         assert!(told[3]["content"].as_str().unwrap().contains("es 12."));
+    }
+
+    #[test]
+    fn repite_sin_la_herramienta_que_no_viene_a_cuento() {
+        const CLOCK: &str = "{\"message\":{\"tool_calls\":[{\"function\":{\"name\":\"decir_hora\",\"arguments\":{}}}]},\"done\":true}\n";
+        let (mut mind, requests) = fake(&[CLOCK, TWO]);
+        let mut heard = Vec::new();
+        let outcome = mind.ask("Me aburro", |p| {
+            heard.push(p.to_string());
+            ControlFlow::Continue(())
+        });
+        assert_eq!(outcome.unwrap(), Outcome::Answered);
+        assert_eq!(heard, ["Uno.", "Dos y medio."]);
+        let requests = requests.join().unwrap();
+        let count = |i: usize| requests[i]["tools"].as_array().unwrap().len();
+        assert_eq!((count(0), count(1)), (4, 3));
     }
 
     #[test]

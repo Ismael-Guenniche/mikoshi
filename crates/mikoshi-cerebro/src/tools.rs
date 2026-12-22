@@ -1,12 +1,13 @@
 //! Las cuentas y las fechas las hace el código. El modelo solo elige la operación.
 
-use crate::numbers::{is_faithful, part_of_day, plain, say_time, show};
+use crate::numbers::{has_numbers, is_faithful, part_of_day, plain, say_time, show};
 use anyhow::{bail, ensure, Context, Result};
 use chrono::{Datelike, Days, Duration, Months, NaiveDate, NaiveDateTime};
 use serde_json::{json, Value};
 
 pub const CALCULATE: &str = "calcular";
 pub const DATES: &str = "calcular_fecha";
+pub const TIME: &str = "decir_hora";
 
 const DAYS: [&str; 7] = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
 const MONTHS: [&str; 12] = [
@@ -70,14 +71,14 @@ pub fn definitions() -> Value {
         "type": "function",
         "function": {
             "name": DATES,
-            "description": "Calendario. Úsalo para decir la hora, contar días, saber en qué día cae una fecha o sumar tiempo a hoy o a ahora.",
+            "description": "Calendario. Úsalo para contar días, saber en qué día cae una fecha o sumar tiempo a hoy o a ahora.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "operacion": {
                         "type": "string",
-                        "enum": ["hora", "dias_hasta", "dia_de_la_semana", "sumar"],
-                        "description": "hora: qué hora es. dias_hasta: cuántos días faltan para una fecha o han pasado desde ella. dia_de_la_semana: en qué día cae. sumar: qué día u hora será dentro de un tiempo."
+                        "enum": ["dias_hasta", "dia_de_la_semana", "sumar"],
+                        "description": "dias_hasta: cuántos días faltan para una fecha o han pasado desde ella. dia_de_la_semana: en qué día cae. sumar: qué día u hora será dentro de un tiempo."
                     },
                     "fecha": {
                         "type": "string",
@@ -89,17 +90,44 @@ pub fn definitions() -> Value {
                 "required": ["operacion"]
             }
         }
+    }, {
+        "type": "function",
+        "function": {
+            "name": TIME,
+            "description": "Dice qué hora es ahora.",
+            "parameters": { "type": "object", "properties": {} }
+        }
     }])
 }
 
+/// Si la herramienta viene a cuento. El modelo pequeño a veces saca la calculadora o el reloj
+/// para una pregunta que no va de eso. `context`: la pregunta y lo último que se ha hablado.
+pub fn fits(name: &str, context: &str) -> bool {
+    match name {
+        CALCULATE => has_numbers(context),
+        TIME => plain(context).split(' ').any(|w| ["hora", "horas", "tarde", "temprano", "reloj"].contains(&w)),
+        _ => true,
+    }
+}
+
 /// Hace la operación que pide el modelo. `None`: no es una herramienta de aquí.
-pub fn run(name: &str, arguments: &Value, now: NaiveDateTime) -> Option<Result<Found>> {
+/// `question`: si nombra una fiesta, vale esa y no la que haya entendido el modelo.
+pub fn run(name: &str, arguments: &Value, question: &str, now: NaiveDateTime) -> Option<Result<Found>> {
     match name {
         CALCULATE => Some(arguments["expresion"].as_str().context("Falta la expresión").and_then(|expression| {
             let value = show(calculate(expression)?);
             Ok(Found::new(format!("El resultado es {value}."), value))
         })),
-        DATES => Some(dates(arguments, now)),
+        DATES => {
+            let mut arguments = arguments.clone();
+            if let (Some(name), Some(all)) = (holiday_in(question), arguments.as_object_mut()) {
+                if all.contains_key("fecha") {
+                    all.insert("fecha".into(), name.into());
+                }
+            }
+            Some(dates(&arguments, now))
+        }
+        TIME => Some(Ok(time(now))),
         _ => None,
     }
 }
@@ -117,16 +145,17 @@ fn day_and_year(date: NaiveDate) -> String {
     format!("{} de {} de {}", date.day(), MONTHS[date.month0() as usize], date.year())
 }
 
+fn time(now: NaiveDateTime) -> Found {
+    let time = say_time(now.time());
+    let verb = if time.starts_with("la ") { "Es" } else { "Son" };
+    Found { text: format!("{verb} {time} {}.", part_of_day(now.time())), must: time, literal: true }
+}
+
 fn dates(arguments: &Value, now: NaiveDateTime) -> Result<Found> {
     let today = now.date();
     let given = arguments["fecha"].as_str().filter(|d| !d.trim().is_empty());
     let date = given.map(|d| parse_date(d, today)).transpose()?;
     match arguments["operacion"].as_str().context("Falta la operación")? {
-        "hora" => {
-            let time = say_time(now.time());
-            let verb = if time.starts_with("la ") { "Es" } else { "Son" };
-            Ok(Found { text: format!("{verb} {time} {}.", part_of_day(now.time())), must: time, literal: true })
-        }
         "dias_hasta" => {
             let date = date.context("Falta la fecha")?;
             let days = (date - today).num_days();
@@ -135,7 +164,7 @@ fn dates(arguments: &Value, now: NaiveDateTime) -> Result<Found> {
             Ok(match days {
                 0 => Found::new(format!("Es hoy, {when}."), "hoy"),
                 1.. => Found::new(
-                    format!("Falta{} {days} día{plural}: es el {when}.", if days == 1 { "" } else { "n" }),
+                    format!("Falta{} {days} día{plural}{}: es el {when}.", if days == 1 { "" } else { "n" }, in_weeks(days)),
                     days_in_reply(days),
                 ),
                 _ => Found::new(format!("Hace {} día{plural}: fue el {when}.", -days), days_in_reply(-days)),
@@ -183,6 +212,16 @@ fn dates(arguments: &Value, now: NaiveDateTime) -> Result<Found> {
     }
 }
 
+/// ", o sea 1 semana y 2 días": por si preguntan en semanas.
+fn in_weeks(days: i64) -> String {
+    let count = |n: i64, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    match (days / 7, days % 7) {
+        (0, _) => String::new(),
+        (weeks, 0) => format!(", o sea {}", count(weeks, "semana", "semanas")),
+        (weeks, rest) => format!(", o sea {} y {}", count(weeks, "semana", "semanas"), count(rest, "día", "días")),
+    }
+}
+
 /// "1" se dice "un día", y "un" no cuenta como número.
 fn days_in_reply(days: i64) -> String {
     if days == 1 { "dia".into() } else { days.to_string() }
@@ -218,6 +257,13 @@ fn parse_date(text: &str, today: NaiveDate) -> Result<NaiveDate> {
     };
     let (Some(y), Some(m), Some(d)) = date else { bail!("No entiendo la fecha \"{text}\"") };
     NaiveDate::from_ymd_opt(y as i32, m, d).with_context(|| format!("No existe la fecha \"{text}\""))
+}
+
+/// La fiesta que nombra un texto, si es solo una.
+fn holiday_in(text: &str) -> Option<&'static str> {
+    let text = plain(text);
+    let mut found = HOLIDAYS.iter().map(|(name, ..)| *name).filter(|name| text.contains(name));
+    found.next().filter(|_| found.next().is_none())
 }
 
 fn next(day: u32, month: u32, today: NaiveDate) -> Result<NaiveDate> {
@@ -380,6 +426,12 @@ mod tests {
     }
 
     #[test]
+    fn cada_herramienta_a_lo_suyo() {
+        assert!(fits(CALCULATE, "¿Cuánto es doce por doce?") && !fits(CALCULATE, "¿Cuántos días tiene febrero?"));
+        assert!(fits(TIME, "¿Tienes hora?") && !fits(TIME, "Me aburro."));
+    }
+
+    #[test]
     fn cuenta_dias() {
         let ask = |arguments: Value| dates(&arguments, now()).unwrap();
         let days = |date: &str| ask(json!({"operacion": "dias_hasta", "fecha": date}));
@@ -390,7 +442,7 @@ mod tests {
         assert_eq!(days("mañana").text, "Falta 1 día: es el miércoles, 23 de diciembre de 2026.");
         assert_eq!(days("22-12-2026").must, "hoy");
         assert_eq!(days("20-12-2026").text, "Hace 2 días: fue el domingo, 20 de diciembre de 2026.");
-        assert_eq!(days("29-02").text, "Faltan 434 días: es el martes, 29 de febrero de 2028.");
+        assert_eq!(days("29-02").text, "Faltan 434 días, o sea 62 semanas: es el martes, 29 de febrero de 2028.");
         assert_eq!(ask(json!({"operacion": "dia_de_la_semana", "fecha": "31-12"})).must, "jueves");
         for bad in ["31-02-2027", "31-02", "pronto", "5-13"] {
             assert!(dates(&json!({"operacion": "dias_hasta", "fecha": bad}), now()).is_err(), "{bad}");
@@ -399,7 +451,7 @@ mod tests {
 
     #[test]
     fn la_hora_va_con_sus_palabras() {
-        let at = |h, m| dates(&json!({"operacion": "hora"}), now().date().and_hms_opt(h, m, 0).unwrap()).unwrap();
+        let at = |h, m| time(now().date().and_hms_opt(h, m, 0).unwrap());
         assert_eq!(at(0, 20).text, "Son las doce y veinte de la noche.");
         let one = at(1, 12);
         assert_eq!(one.text, "Es la una y doce de la madrugada.");
@@ -407,6 +459,13 @@ mod tests {
         for bad in ["Las una y doce.", "La 01:12.", "La una y doce del día 22.", "Tarde."] {
             assert!(!one.is_told_by(bad, "¿Qué hora es?"), "{bad}");
         }
+    }
+
+    #[test]
+    fn manda_la_fiesta_de_la_pregunta() {
+        let ask = |question: &str| run(DATES, &json!({"operacion": "dias_hasta", "fecha": "navidad"}), question, now()).unwrap().unwrap();
+        assert_eq!(ask("¿Cuántas semanas quedan para fin de año?").text, "Faltan 9 días, o sea 1 semana y 2 días: es el jueves, 31 de diciembre de 2026.");
+        assert_eq!(ask("¿Y cuánto falta?").must, "3");
     }
 
     #[test]

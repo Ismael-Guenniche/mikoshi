@@ -100,6 +100,11 @@ fn numbers(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Habla de algún número.
+pub fn has_numbers(text: &str) -> bool {
+    !numbers(text).is_empty()
+}
+
 /// `reply` dice el resultado (`must`) y ningún número que no esté en `known`.
 pub fn is_faithful(reply: &str, must: &str, known: &[&str]) -> bool {
     let known: Vec<String> = known.iter().flat_map(|t| numbers(t)).collect();
