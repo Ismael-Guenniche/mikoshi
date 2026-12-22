@@ -18,6 +18,26 @@ fn only_exits(heard: &[String], exits: &[Vec<String>]) -> bool {
         || exits.iter().any(|e| heard.strip_prefix(e.as_slice()).is_some_and(|rest| only_exits(rest, exits)))
 }
 
+/// Contesta a "¿se lo pregunto?": sí, no, o habla de otra cosa.
+pub fn consent(heard: &str, names: &[String]) -> Option<bool> {
+    const YES: [&str; 14] = [
+        "si", "claro", "vale", "venga", "adelante", "dale", "ok", "okay", "hazlo", "preguntaselo", "pregunta",
+        "preguntale", "perfecto", "bueno",
+    ];
+    const NO: [&str; 5] = ["no", "dejalo", "nada", "olvidalo", "mejor"];
+    // Primero el nombre suelto: "Mikoshi, sí" se parece demasiado a "Mikoshi".
+    let heard = without_name(strip_leading_name(heard, names), names);
+    // Una frase larga que empieza por "sí" o "no" suele ser otra cosa: "no me funciona el micro".
+    if heard.len() > 5 {
+        return None;
+    }
+    let first = heard.first()?.as_str();
+    if NO.contains(&first) {
+        return Some(false);
+    }
+    (YES.contains(&first) && !heard.iter().any(|w| w == "no")).then_some(true)
+}
+
 /// No ha dicho nada, o solo el nombre.
 pub fn is_only_name(heard: &str, names: &[String]) -> bool {
     without_name(heard, names).is_empty()
@@ -179,6 +199,20 @@ mod tests {
         }
         for no in ["¿Para qué sirve esto?", "Gracias por nada", "", "Mikoshi", "Para el servidor", "Mi cocina, gracias"] {
             assert!(!matches(no, &list(), &mikoshi()), "{no}");
+        }
+    }
+
+    #[test]
+    fn entiende_si_le_dan_permiso() {
+        for yes in ["Sí.", "Sí, claro.", "Vale, pregúntaselo.", "Mikoshi, sí.", "Venga, dale."] {
+            assert_eq!(consent(yes, &mikoshi()), Some(true), "{yes}");
+        }
+        for no in ["No.", "No, gracias.", "Déjalo.", "Mejor no.", "Nada, déjalo."] {
+            assert_eq!(consent(no, &mikoshi()), Some(false), "{no}");
+        }
+        // Su propia voz colándose no puede dar permiso.
+        for other in ["", "¿Qué hora es?", "¿Se lo pregunto?", "Eso es para Claude.", "Vale, no.", "Sí pero antes dime qué hora es"] {
+            assert_eq!(consent(other, &mikoshi()), None, "{other}");
         }
     }
 

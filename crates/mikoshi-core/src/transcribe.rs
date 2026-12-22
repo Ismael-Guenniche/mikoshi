@@ -1,6 +1,6 @@
 use crate::config::Config;
 use crate::hearing::Hearing;
-use crate::{CONFIG, END_SILENCE_MS, VAD_MODEL, WHISPER_MODEL};
+use crate::{CONFIG, VAD_MODEL, WHISPER_MODEL};
 use anyhow::{Context, Result};
 use mikoshi_audio::{parse_priority, Mic};
 use mikoshi_voz::{Audio, SpeechEvent, Whisper, HEARING_RATE};
@@ -14,17 +14,18 @@ use std::time::{Duration, Instant};
 /// Cada cuánto se muestra el texto provisional mientras se habla.
 const PARTIAL_EVERY: Duration = Duration::from_millis(700);
 
-fn load_whisper() -> Result<Whisper> {
+fn load_whisper(config: &Config) -> Result<Whisper> {
     let start = Instant::now();
-    let whisper = Whisper::load(Path::new(WHISPER_MODEL), Config::load(Path::new(CONFIG))?.whisper.prompt())?;
+    let whisper = Whisper::load(Path::new(WHISPER_MODEL), config.whisper.prompt())?;
     println!("Whisper listo en {} ms", start.elapsed().as_millis());
     Ok(whisper)
 }
 
 pub fn from_file(wav: &Path) -> Result<()> {
+    let config = Config::load(Path::new(CONFIG))?;
     let audio = Audio::load_wav(wav)?;
-    let mut hearing = Hearing::new(Path::new(VAD_MODEL), audio.sample_rate, END_SILENCE_MS)?;
-    let mut whisper = load_whisper()?;
+    let mut hearing = Hearing::new(Path::new(VAD_MODEL), audio.sample_rate, config.conversation.end_silence_ms)?;
+    let mut whisper = load_whisper(&config)?;
     // Silencio final para que se cierre la última frase.
     let tail = vec![0.0; audio.sample_rate as usize];
     let mut found = 0;
@@ -47,9 +48,10 @@ pub fn from_file(wav: &Path) -> Result<()> {
 }
 
 pub fn from_mic(micro: Option<&str>) -> Result<()> {
+    let config = Config::load(Path::new(CONFIG))?;
     let mic = Mic::open_priority(&parse_priority(micro))?;
-    let mut hearing = Hearing::new(Path::new(VAD_MODEL), mic.sample_rate, END_SILENCE_MS)?;
-    let mut whisper = load_whisper()?;
+    let mut hearing = Hearing::new(Path::new(VAD_MODEL), mic.sample_rate, config.conversation.end_silence_ms)?;
+    let mut whisper = load_whisper(&config)?;
     println!("Escucho en \"{}\". Ctrl+C para salir.", mic.device_name);
     mic.drain();
 

@@ -1,5 +1,5 @@
 use anyhow::Result;
-use mikoshi_voz::{EchoCanceller, Playback, Resampler, Segmenter, SpeechEvent, Vad, HEARING_RATE, VAD_FRAME};
+use mikoshi_voz::{EchoCanceller, Heard, Playback, Resampler, Segmenter, SpeechEvent, Vad, HEARING_RATE, VAD_FRAME};
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -9,7 +9,7 @@ pub struct Hearing {
     echo: Option<EchoCanceller>,
     vad: Vad,
     pub segmenter: Segmenter,
-    pending: Vec<f32>,
+    pending: Heard,
 }
 
 impl Hearing {
@@ -19,7 +19,7 @@ impl Hearing {
             echo: None,
             vad: Vad::load(vad_model)?,
             segmenter: Segmenter::new(end_silence_ms),
-            pending: Vec::new(),
+            pending: Heard::dry(Vec::new()),
         })
     }
 
@@ -34,36 +34,39 @@ impl Hearing {
     }
 
     /// Audio del micro a 16 kHz y sin eco. `at`: cuándo se oyó la última muestra.
-    pub fn clean(&mut self, samples: &[f32], at: SystemTime) -> Result<Vec<f32>> {
+    pub fn clean(&mut self, samples: &[f32], at: SystemTime) -> Result<Heard> {
         let samples = self.resampler.process(samples);
         match &mut self.echo {
             Some(echo) => echo.process(&samples, at),
-            None => Ok(samples),
+            None => Ok(Heard::dry(samples)),
         }
     }
 
     /// Busca frases en audio que ya está a 16 kHz.
-    pub fn listen(&mut self, samples: &[f32]) -> Result<Vec<SpeechEvent>> {
-        self.pending.extend(samples);
+    pub fn listen(&mut self, heard: &Heard) -> Result<Vec<SpeechEvent>> {
+        self.pending.clean.extend(&heard.clean);
+        self.pending.mic.extend(&heard.mic);
         let mut events = Vec::new();
-        let whole = self.pending.len() / VAD_FRAME * VAD_FRAME;
-        for frame in self.pending[..whole].chunks(VAD_FRAME) {
+        let whole = self.pending.clean.len() / VAD_FRAME * VAD_FRAME;
+        let frames = self.pending.clean[..whole].chunks(VAD_FRAME);
+        for (frame, mic) in frames.zip(self.pending.mic.chunks(VAD_FRAME)) {
             let probability = self.vad.speech_probability(frame)?;
-            events.extend(self.segmenter.push(frame, probability));
+            events.extend(self.segmenter.push(frame, mic, probability));
         }
-        self.pending.drain(..whole);
+        self.pending.clean.drain(..whole);
+        self.pending.mic.drain(..whole);
         Ok(events)
     }
 
     /// Lo mismo, directamente del micro y sin quitar el eco.
     pub fn push(&mut self, samples: &[f32]) -> Result<Vec<SpeechEvent>> {
         let samples = self.resampler.process(samples);
-        self.listen(&samples)
+        self.listen(&Heard::dry(samples))
     }
 
     /// Olvida lo oído: para empezar una conversación nueva.
     pub fn reset(&mut self) {
-        self.pending.clear();
+        self.pending = Heard::dry(Vec::new());
         self.vad.reset();
         self.segmenter.reset();
     }

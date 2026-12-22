@@ -62,7 +62,15 @@ impl Mind {
         self
     }
 
-    /// Contesta o delega. `on_phrase` recibe cada frase en cuanto está entera; con `Break` se calla.
+    /// Carga el modelo y le hace leer las instrucciones, para que la primera pregunta no espere.
+    pub fn warm_up(&self) -> Result<()> {
+        let now = Local::now().naive_local();
+        let messages = [Message::new("system", system(&self.personality, now)), Message::new("user", "Hola")];
+        self.ollama.chat(&messages, &definitions(), |_| ControlFlow::Break(())).map(|_| ())
+    }
+
+    /// Contesta o delega. `on_phrase` recibe cada frase en cuanto está entera; con `Break`, esa ya
+    /// no se dice y se calla.
     pub fn ask(&mut self, question: &str, mut on_phrase: impl FnMut(&str) -> ControlFlow<()>) -> Result<Outcome> {
         // Si lo pide por su nombre no hay nada que decidir.
         if names_claude(question) {
@@ -85,8 +93,11 @@ impl Mind {
                 return ControlFlow::Continue(());
             }
             stopped.set(on_phrase(&phrase).is_break());
+            if stopped.get() {
+                return ControlFlow::Break(());
+            }
             said.push(phrase);
-            if stopped.get() { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
+            ControlFlow::Continue(())
         };
         let recent = self.memory.iter().rev().take(2).map(|m| m.content.as_str());
         let context = recent.chain([question]).collect::<Vec<_>>().join(" ");
@@ -132,7 +143,10 @@ impl Mind {
             None if said.iter().any(|p| names_claude(p)) => Outcome::AskClaude(question.to_string()),
             None => Outcome::Answered,
         };
-        self.remember(question, &said.join(" "));
+        // Cortado antes de decir nada: como si no hubiera preguntado, que lo repetirá.
+        if outcome != Outcome::Interrupted || !said.is_empty() {
+            self.remember(question, &said.join(" "));
+        }
         Ok(outcome)
     }
 
@@ -339,8 +353,11 @@ mod tests {
 
     #[test]
     fn se_calla_si_le_cortan_y_recuerda_solo_lo_dicho() {
-        let (mut mind, _requests) = fake(&[TWO]);
+        let (mut mind, _requests) = fake(&[TWO, TWO]);
         assert_eq!(mind.ask("Cuenta", |_| ControlFlow::Break(())).unwrap(), Outcome::Interrupted);
+        assert!(mind.memory.is_empty());
+        let one = |p: &str| if p == "Uno." { ControlFlow::Continue(()) } else { ControlFlow::Break(()) };
+        assert_eq!(mind.ask("Cuenta", one).unwrap(), Outcome::Interrupted);
         assert_eq!(mind.memory[1].content, "Uno.");
     }
 

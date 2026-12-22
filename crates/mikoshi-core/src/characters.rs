@@ -39,6 +39,40 @@ pub struct Character {
     /// Si una frase del modelo contiene algo de esto, no se dice.
     #[serde(rename = "nunca_dice", default)]
     pub never_says: Vec<String>,
+    /// Para hacer tiempo cuando la respuesta tarda.
+    #[serde(rename = "esperas", default = "waits")]
+    pub waits: Vec<String>,
+    /// Pide permiso para preguntar a Claude.
+    #[serde(rename = "avisa_claude", default = "asks_claude")]
+    pub asks_claude: String,
+    /// Le han dicho que no.
+    #[serde(rename = "sin_claude", default = "without_claude")]
+    pub without_claude: String,
+    /// Ha fallado el modelo local.
+    #[serde(rename = "fallo_local", default = "local_broken")]
+    pub local_broken: String,
+    #[serde(rename = "fallo_claude", default = "claude_broken")]
+    pub claude_broken: String,
+}
+
+fn waits() -> Vec<String> {
+    vec!["Un momento.".into()]
+}
+
+fn asks_claude() -> String {
+    "Eso es para Claude y gasta cuota. ¿Se lo pregunto?".into()
+}
+
+fn without_claude() -> String {
+    "Descartado.".into()
+}
+
+fn local_broken() -> String {
+    "El modelo local no responde.".into()
+}
+
+fn claude_broken() -> String {
+    "Claude no responde.".into()
 }
 
 impl Character {
@@ -49,6 +83,12 @@ impl Character {
     /// Voz RVC privada, si tiene. Aún no hay motor que la use.
     pub fn rvc_model(&self) -> Option<PathBuf> {
         self.rvc.as_ref().map(|file| Path::new(PRIVATE_DIR).join(file))
+    }
+
+    /// Todo lo que dice tal cual está escrito.
+    pub fn fixed_phrases(&self) -> Vec<String> {
+        let single = [&self.asks_claude, &self.without_claude, &self.local_broken, &self.claude_broken];
+        [&self.greetings, &self.farewells, &self.waits].into_iter().flatten().chain(single).cloned().collect()
     }
 
     /// Las palabras sueltas con las que se le llama.
@@ -74,8 +114,8 @@ impl Character {
         }
         ensure!((0.1..=0.95).contains(&self.threshold), "`umbral` debe estar entre 0.1 y 0.95");
         ensure!(
-            !self.greetings.is_empty() && !self.farewells.is_empty(),
-            "Hace falta al menos un saludo y una despedida"
+            !self.greetings.is_empty() && !self.farewells.is_empty() && !self.waits.is_empty(),
+            "Hace falta al menos un saludo, una despedida y una espera"
         );
         for file in [Some(&self.piper), self.rvc.as_ref()].into_iter().flatten() {
             ensure!(!file.contains(['/', '\\', ':']), "\"{file}\": solo el nombre, sin carpetas");

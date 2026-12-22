@@ -40,7 +40,7 @@ impl Voice {
                         SIN_FILTRO => None,
                         name => Some(presets.preset(Some(name))?.clone()),
                     },
-                    fixed: [&c.greetings[..], &c.farewells[..]].concat(),
+                    fixed: c.fixed_phrases(),
                 })
             })
             .collect::<Result<_>>()?;

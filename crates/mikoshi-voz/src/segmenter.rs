@@ -17,6 +17,11 @@ const GUARD_FRAMES: usize = frames(300);
 const GUARD_WINDOW: usize = frames(400);
 /// -45 dB. Quien habla cerca del micro ronda los -25.
 const GUARD_LEVEL: f32 = 0.0056;
+/// Al arrancar se escapa eco, porque los relojes del micro y de la salida se han separado en
+/// silencio. Durante este rato, si el cancelador se lleva más de la mitad de la energía, lo que
+/// queda no cuenta. Después sí: si no, costaría interrumpirle.
+const GUARD_ONSET: usize = frames(1500);
+const GUARD_KEPT: f32 = 0.5;
 /// Audio anterior al inicio que se conserva, para no perder la primera sílaba.
 const PRE_ROLL: usize = frames(320);
 /// Frase más larga: Whisper trabaja en ventanas de 30 s.
@@ -37,6 +42,8 @@ pub struct Segmenter {
     speech: Vec<f32>,
     speaking: bool,
     guard: bool,
+    /// Trozos que lleva en guardia.
+    guarded: usize,
     /// Qué trozos de los últimos tenían voz, estando en guardia.
     window: VecDeque<bool>,
     run: usize,
@@ -54,6 +61,7 @@ impl Segmenter {
             speech: Vec::new(),
             speaking: false,
             guard: false,
+            guarded: 0,
             window: VecDeque::new(),
             run: 0,
             silence: 0,
@@ -65,6 +73,7 @@ impl Segmenter {
     pub fn set_guard(&mut self, guard: bool) {
         if self.guard != guard {
             self.guard = guard;
+            self.guarded = 0;
             self.window.clear();
             self.run = 0;
         }
@@ -88,7 +97,9 @@ impl Segmenter {
         *self = Self::new(self.end_frames * VAD_FRAME * 1000 / HEARING_RATE as usize);
     }
 
-    pub fn push(&mut self, frame: &[f32], probability: f32) -> Option<SpeechEvent> {
+    /// `mic`: el mismo trozo antes de quitarle el eco.
+    pub fn push(&mut self, frame: &[f32], mic: &[f32], probability: f32) -> Option<SpeechEvent> {
+        self.guarded += usize::from(self.guard);
         if !self.speaking {
             self.recent.push_back(frame.to_vec());
             if self.recent.len() > PRE_ROLL + GUARD_WINDOW {
@@ -96,7 +107,8 @@ impl Segmenter {
             }
             let voiced = probability >= START_THRESHOLD;
             let window = if self.guard {
-                self.window.push_back(voiced && level(frame) >= GUARD_LEVEL);
+                let own = self.guarded > GUARD_ONSET || level(frame).powi(2) >= GUARD_KEPT * level(mic).powi(2);
+                self.window.push_back(voiced && own && level(frame) >= GUARD_LEVEL);
                 if self.window.len() > GUARD_WINDOW {
                     self.window.pop_front();
                 }
@@ -142,7 +154,7 @@ mod tests {
     use super::*;
 
     fn feed(s: &mut Segmenter, probability: f32, n: usize) -> Vec<SpeechEvent> {
-        (0..n).filter_map(|_| s.push(&[probability; VAD_FRAME], probability)).collect()
+        (0..n).filter_map(|_| s.push(&[probability; VAD_FRAME], &[probability; VAD_FRAME], probability)).collect()
     }
 
     #[test]
@@ -177,7 +189,15 @@ mod tests {
         // Restos de eco: cortos o flojos.
         assert!(feed(&mut s, 0.9, GUARD_FRAMES - 1).is_empty());
         assert!(feed(&mut s, 0.0, GUARD_WINDOW).is_empty());
-        assert!((0..50).all(|_| s.push(&[0.002; VAD_FRAME], 0.9).is_none()));
+        assert!((0..50).all(|_| s.push(&[0.002; VAD_FRAME], &[0.002; VAD_FRAME], 0.9).is_none()));
+        // Fuerte, pero el micro oía el doble: eco a medio quitar.
+        s.set_guard(false);
+        s.set_guard(true);
+        assert!((0..GUARD_ONSET).all(|_| s.push(&[0.1; VAD_FRAME], &[0.2; VAD_FRAME], 0.9).is_none()));
+        // Pasado el arranque ya cuenta.
+        assert!((0..GUARD_WINDOW).any(|_| s.push(&[0.1; VAD_FRAME], &[0.2; VAD_FRAME], 0.9).is_some()));
+        s.reset();
+        s.set_guard(true);
         // Una interrupción de verdad, con un hueco entre sílabas.
         assert!(feed(&mut s, 0.9, 5).is_empty());
         assert!(feed(&mut s, 0.1, 2).is_empty());

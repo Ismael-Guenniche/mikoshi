@@ -15,7 +15,7 @@ mod vocoder;
 use std::sync::Mutex;
 
 pub use audio::Audio;
-pub use echo::EchoCanceller;
+pub use echo::{EchoCanceller, Heard};
 pub use phrases::split_phrases;
 pub use piper::PiperTts;
 pub use player::{Playback, Player, DEFAULT_OUTPUT_PRIORITY};

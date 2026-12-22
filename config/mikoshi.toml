@@ -11,6 +11,8 @@ saludo_s = 1.0
 palabras_salida = ["para", "gracias", "muchas gracias", "eso es todo", "nada más", "adiós", "desconecta"]
 # Minutos sin conversar para descargar Whisper y Piper de la memoria
 descarga_min = 15
+# Milisegundos de silencio que dan una frase por terminada. Menos contesta antes, pero te corta si dudas
+fin_de_frase_ms = 600
 # Qué le hace callarse mientras habla: "voz" (que hables) o "nombre" (solo el wake word del personaje que habla)
 interrupcion = "voz"
 # Quita del micro su propia voz. Sin esto se interrumpe solo; false solo sirve para comparar

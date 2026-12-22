@@ -11,7 +11,7 @@ Núcleo en **Rust** (ligero y siempre encendido) + servicios en **Python** para 
 - [x] Fase 0: workspace de Cargo
 - [x] Fase 1: captura de micro + wake word "Mikoshi" (rustpotter)
 - [x] Fase 2: conversación en tiempo real (Whisper + Piper + voz robótica) — falta probarla con voz real
-- [ ] Fase 3: router híbrido (Ollama → Claude Code CLI) — hecho por escrito (`mikoshi preguntar`); falta la voz
+- [ ] Fase 3: router híbrido (Ollama → Claude Code CLI) — por escrito y por voz (rama `cerebro-voz`); falta probarlo con voz real
 - [ ] Fase 4: herramientas y permisos
 - [ ] Fase 5: interfaz Tauri (bandeja, burbuja, panel)
 - [ ] Fase 6: doblaje IA, recordatorios, Aules
@@ -71,21 +71,24 @@ cargo build --release
 ### Conversación
 
 Dilo todo de un tirón: "Mikoshi, ¿qué tiempo hará en un rato?". Suena un bip y te contesta; no se pierde nada mientras carga.
-Si dices solo "Mikoshi" y te callas 1 s, saluda y espera. De momento repite lo que oye: el cerebro ya contesta por escrito, pero aún no está conectado a la voz.
-El silencio que cierra la conversación, la espera del saludo y las palabras de salida están en `config/mikoshi.toml`.
+Si dices solo "Mikoshi" y te callas 1 s, saluda y espera. Contesta frase a frase, mientras el modelo sigue pensando el resto, y recuerda lo hablado hasta que se cierra la conversación.
+Si tarda más de 1,5 s, dice algo para hacer tiempo. Al interrumpirle se calla y deja de pensar; si estaba preguntando a Claude, lo para.
+Antes de preguntar a Claude pide permiso: contesta "sí" o "no". Lee en voz alta un resumen y deja el texto completo en la consola.
+Necesita Ollama en marcha (ver Cerebro). Si no responde, lo dice.
+El silencio que cierra la conversación, el que da una frase por terminada (`fin_de_frase_ms`), la espera del saludo y las palabras de salida están en `config/mikoshi.toml`.
 
 - `mikoshi escuchar -d` muestra tiempos y latencias.
 - `mikoshi escuchar --simular clip.wav` usa un WAV en vez del micro. Con `--eco cascos` o `--eco altavoces`, ese micro oye también lo que dice Mikoshi, sin que suene nada.
 - `$env:MIKOSHI_MUDO = 1` hace que ningún comando abra la salida de audio.
 
-Son dos procesos: el residente (micro y wake word, unos 15 MB) y el de conversación (Whisper, Piper y VAD), que se abre al oír un wake word y termina tras 15 minutos sin uso para devolver toda la memoria.
+Son dos procesos: el residente (micro y wake word, unos 15 MB) y el de conversación (Whisper, Piper, VAD y las preguntas al modelo), que se abre al oír un wake word y termina tras 15 minutos sin uso para devolver toda la memoria.
 
 Puedes interrumpirle hablando. Su propia voz se resta del micro (cancelación de eco, `docs/AEC.md`), así que no se corta solo.
 Con `interrupcion = "nombre"` en `config/mikoshi.toml`, mientras habla solo se calla si dices su wake word.
 
 Si Whisper escribe mal un nombre, añádelo a `vocabulario` en `config/mikoshi.toml`.
 
-### Cerebro (por escrito)
+### Cerebro
 
 Necesita Ollama en marcha con el modelo de `[cerebro]` en `config/mikoshi.toml` (`qwen3.5:4b`). La primera pregunta tarda: carga el modelo.
 
@@ -99,7 +102,7 @@ La batería del router está en `crates/mikoshi-core/pruebas/router.toml`: `carg
 
 ### Personajes
 
-Están en `config/personajes.toml`: nombre, wake words, umbral, voz (Piper + preset robótico), saludos, despedidas y personalidad (las instrucciones para el modelo de lenguaje).
+Están en `config/personajes.toml`: nombre, wake words, umbral, voz (Piper + preset robótico), saludos, despedidas, frases de espera, de permiso y de fallo, y personalidad (las instrucciones para el modelo de lenguaje).
 
 - **Mikoshi** ("Mikoshi", "oye Mikoshi", "ey Mikoshi"): frío y preciso.
 - **Johnny** ("Johnny", "oye Johnny", "ey Johnny", "Silverhand", "Johnny Silverhand"): rockero, sarcástico y anticorporaciones.

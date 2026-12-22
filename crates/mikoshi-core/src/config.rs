@@ -9,7 +9,7 @@ use std::time::Duration;
 /// Ajustes de fábrica, por si no existe el archivo.
 const BUILTIN: &str = include_str!("../../../config/mikoshi.toml");
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     #[serde(rename = "conversacion")]
@@ -23,7 +23,7 @@ pub struct Config {
 }
 
 /// El modelo local, servido por Ollama.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Brain {
     #[serde(rename = "modelo")]
@@ -51,7 +51,7 @@ impl Default for Brain {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Hints {
     /// Palabras que Whisper no conoce y tiene que escribir bien.
@@ -65,9 +65,14 @@ impl Hints {
     pub fn prompt(&self) -> String {
         self.vocabulary.iter().map(|word| format!("Oye, {word}.")).collect::<Vec<_>>().join(" ")
     }
+
+    /// Con ruido, Whisper repite un trozo de la pista tal cual.
+    pub fn parrots(&self, heard: &str) -> bool {
+        self.vocabulary.iter().any(|word| heard.trim() == format!("Oye, {word}."))
+    }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Conversation {
     #[serde(rename = "silencio_s")]
@@ -78,10 +83,17 @@ pub struct Conversation {
     pub exit_words: Vec<String>,
     #[serde(rename = "descarga_min")]
     sleep_min: f32,
+    /// Silencio que da una frase por terminada.
+    #[serde(rename = "fin_de_frase_ms", default = "end_silence_ms")]
+    pub end_silence_ms: usize,
     #[serde(rename = "interrupcion", default)]
     pub interruption: Interruption,
     #[serde(rename = "cancelar_eco", default = "yes")]
     pub cancel_echo: bool,
+}
+
+fn end_silence_ms() -> usize {
+    600
 }
 
 fn yes() -> bool {
@@ -144,6 +156,10 @@ impl Config {
         ensure!(
             (0.2..=5.0).contains(&conversation.greet_s),
             "`saludo_s` debe estar entre 0.2 y 5"
+        );
+        ensure!(
+            (200..=3000).contains(&conversation.end_silence_ms),
+            "`fin_de_frase_ms` debe estar entre 200 y 3000"
         );
         ensure!(
             (0.05..=1440.0).contains(&conversation.sleep_min),

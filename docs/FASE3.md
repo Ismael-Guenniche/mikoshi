@@ -1,6 +1,6 @@
 # Plan Fase 3 — El router
 
-**Estado:** hechos los pasos 1 a 4 (texto, sin voz). El 5 (Antigravity), más adelante. Los pasos 6 a 8 están en la rama `cerebro-voz` y esperan a que Ismael pruebe el eco con sus cascos.
+**Estado:** hechos los pasos 1 a 4 y 6 a 8. El 5 (Antigravity), más adelante. Los pasos 6 a 8 están solo en la rama `cerebro-voz`, sin mezclar hasta que Ismael pruebe el eco con sus cascos.
 
 ## Decidido por Ismael
 - P1 D: local y Claude; Antigravity, más adelante.
@@ -18,6 +18,21 @@
 - La primera línea de su respuesta es el resumen hablado, con el tono del personaje. El resto va a la consola.
 - Al pararlo muere el proceso y todo lo que haya abierto, también si Mikoshi se cierra de golpe.
 - Llega la pregunta literal y lo hablado antes, no la versión del modelo local, que la deformaba.
+
+## Por voz (pasos 6 a 8)
+- Un hilo propio (`brain.rs`) piensa. La voz y el oído no esperan por él. Cada respuesta lleva un número: en cuanto cambia, se deja de generar y se mata a Claude.
+- El modelo se carga al oír el wake word, a la vez que Whisper y Piper.
+- Frase de espera a los 1,5 s de callarte. Con Claude, enseguida, y otra cada 15 s.
+- Si sigues hablando antes de que conteste, junta las dos partes de la pregunta. Si era un ruido, contesta a lo que ya tenía.
+- Con Claude en marcha y en silencio, un ruido no lo para: espera a saber si has dicho algo, porque repetir cuesta cuota.
+- El permiso solo vale para la frase siguiente. Si hablas de otra cosa, la pregunta a Claude se olvida.
+- Los avisos de fallo (Ollama o Claude) son frases fijas del personaje, guardadas en audio.
+
+### Medido con audio simulado y eco de cascos
+- De callarte a oír la respuesta, con una sola conversación: 1,2-2,4 s, mediana 1,9 s (8 respuestas). La frase de espera, a los 1,5 s.
+- Con el modelo descargado de memoria, 8,9 s en cargarse. Si sueltas la pregunta de un tirón, lo notarás.
+- VRAM: hasta 5,4 GB de más con todo cargado (Ollama, 3,1-3,8; el resto, Whisper).
+- Con Claude falso: permiso sí, permiso no, pararlo a medias (muere el proceso), que falle, y Ollama apagado. Los cinco bien.
 
 ## Resultado del router
 Batería de 40 preguntas (`crates/mikoshi-core/pruebas/router.toml`), dos vueltas por personaje: **39 y 40 de 40, los dos**. El prompt se ajustó con esas mismas preguntas, así que con otras saldrá algo peor.

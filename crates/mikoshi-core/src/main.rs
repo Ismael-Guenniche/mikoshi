@@ -1,4 +1,5 @@
 mod ask;
+mod brain;
 mod call;
 mod characters;
 mod config;
@@ -33,8 +34,6 @@ use voice::Voice;
 const CACHE_DIR: &str = "cache";
 const WHISPER_MODEL: &str = "modelos/whisper/ggml-large-v3-turbo-q5_0.bin";
 const VAD_MODEL: &str = "modelos/silero/silero_vad.onnx";
-/// Silencio que da una frase por terminada.
-const END_SILENCE_MS: usize = 600;
 const CONFIG: &str = "config/mikoshi.toml";
 const ROBOT_CONFIG: &str = "config/robot.toml";
 

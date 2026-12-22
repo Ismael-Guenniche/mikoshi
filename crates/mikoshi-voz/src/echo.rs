@@ -118,6 +118,19 @@ fn seconds_between(from: SystemTime, to: SystemTime) -> f64 {
     }
 }
 
+/// Micro a 16 kHz, antes y después de quitarle el eco. Los dos miden lo mismo.
+pub struct Heard {
+    pub clean: Vec<f32>,
+    pub mic: Vec<f32>,
+}
+
+impl Heard {
+    /// Audio sin eco que quitar.
+    pub fn dry(samples: Vec<f32>) -> Self {
+        Self { mic: samples.clone(), clean: samples }
+    }
+}
+
 /// Limpia el micro. Lo aprendido de la habitación vale de una conversación a otra.
 ///
 /// Son dos AEC3 con distinta suposición de partida sobre el eco. La desconfiada no deja pasar
@@ -204,7 +217,7 @@ impl EchoCanceller {
     }
 
     /// Micro a 16 kHz cuya última muestra se oyó en `at`. Devuelve lo que ya esté limpio.
-    pub fn process(&mut self, samples: &[f32], at: SystemTime) -> Result<Vec<f32>> {
+    pub fn process(&mut self, samples: &[f32], at: SystemTime) -> Result<Heard> {
         self.pending.extend_from_slice(samples);
         let whole = self.pending.len() / FRAME;
         for i in 0..whole {
@@ -220,6 +233,7 @@ impl EchoCanceller {
             reference.update();
         }
         let mut clean = Vec::with_capacity(self.waiting.len() * FRAME);
+        let mut heard = Vec::with_capacity(clean.capacity());
         while let Some((mic, end)) = self.waiting.front() {
             let played = match &mut self.reference {
                 None => [0.0; FRAME],
@@ -236,9 +250,10 @@ impl EchoCanceller {
                 self.agreed = if differ { 0 } else { self.agreed + 1 };
             }
             clean.extend(if self.agreed < LEARNING { wary } else { trusting });
+            heard.extend(mic);
             self.waiting.pop_front();
         }
-        Ok(clean)
+        Ok(Heard { clean, mic: heard })
     }
 }
 
@@ -286,7 +301,7 @@ mod tests {
             let jitter = Duration::from_millis((i as u64 * 5) % 9);
             let drift = Duration::from_micros(40 * i as u64);
             feed(f, now + jitter);
-            clean.extend(aec.process(m, now + drift).unwrap());
+            clean.extend(aec.process(m, now + drift).unwrap().clean);
         }
         (mic, clean)
     }
