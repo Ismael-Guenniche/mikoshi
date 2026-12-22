@@ -18,7 +18,8 @@
 [[personaje]]
 nombre = "Mikoshi"
 wake_words = ["mikoshi", "oye mikoshi", "ey mikoshi"]
-umbral = 0.5
+# Con 0.5, "oye johnny" lo despertaba a él 3 de cada 10 veces
+umbral = 0.55
 piper = "es_ES-davefx-medium"
 preset = "mikoshi"
 saludos = [
