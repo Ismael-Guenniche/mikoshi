@@ -74,10 +74,14 @@ mod tests {
         toml::from_str(include_str!("../pruebas/router.toml")).unwrap()
     }
 
+    fn unseen() -> Battery {
+        toml::from_str(include_str!("../pruebas/router_nuevas.toml")).unwrap()
+    }
+
     #[test]
-    fn la_bateria_es_valida() {
-        let battery = battery();
-        assert_eq!((battery.local.len(), battery.claude.len()), (20, 20));
+    fn las_baterias_son_validas() {
+        assert_eq!((battery().local.len(), battery().claude.len()), (20, 20));
+        assert_eq!((unseen().local.len(), unseen().claude.len()), (10, 10));
     }
 
     /// Necesita Ollama con el modelo. A mano:
@@ -85,8 +89,22 @@ mod tests {
     #[test]
     #[ignore = "necesita Ollama"]
     fn reparte_bien_las_preguntas() {
+        for (name, right, total) in route(&battery()) {
+            assert!(right * 10 >= total * 9, "{name} reparte bien {right} de {total}");
+        }
+    }
+
+    /// El acierto de verdad. Solo informa: si exigiera un mínimo, acabaría ajustándose el prompt a ellas.
+    /// `cargo test --release -p mikoshi-core nuevas -- --ignored --nocapture`
+    #[test]
+    #[ignore = "necesita Ollama"]
+    fn reparte_preguntas_nuevas() {
+        route(&unseen());
+    }
+
+    fn route(battery: &Battery) -> Vec<(String, usize, usize)> {
         let config = Config::load(Path::new("../../config/mikoshi.toml")).unwrap();
-        let battery = battery();
+        let mut results = Vec::new();
         for character in characters::load().unwrap() {
             let (mut right, mut total) = (0, 0);
             for (questions, to_claude) in [(&battery.local, false), (&battery.claude, true)] {
@@ -111,8 +129,9 @@ mod tests {
                 }
             }
             println!("{}: {right}/{total}\n", character.name);
-            assert!(right * 10 >= total * 9, "{} reparte bien {right} de {total}", character.name);
+            results.push((character.name, right, total));
         }
+        results
     }
 
     /// Necesita Ollama. A mano: `cargo test --release -p mikoshi-core cuentas -- --ignored --nocapture`

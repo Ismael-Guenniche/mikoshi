@@ -1,0 +1,26 @@
+# Preguntas para medir el acierto real del router. NO ajustes el prompt con ellas: para eso está router.toml.
+# Si algún día se usan para ajustar, dejan de medir y hay que escribir otras.
+local = [
+    "Buah, qué frío hace en esta casa.",
+    "¿Cuánto son tres cuartos de doscientos?",
+    "¿Qué planeta es el más grande del sistema solar?",
+    "¿Cómo se dice gracias en japonés?",
+    "¿Cuántos días tiene febrero en un año bisiesto?",
+    "Me aburro, dime algo.",
+    "¿Qué es un algoritmo?",
+    "¿Cuántas semanas quedan para fin de año?",
+    "¿Prefieres los gatos o los perros?",
+    "¿De qué color sale si mezclo azul y amarillo?",
+]
+claude = [
+    "Mi consulta de SQL me devuelve filas repetidas, ¿qué hago?",
+    "¿Han subido hoy las acciones de Nvidia?",
+    "Necesito una carta de presentación para unas prácticas.",
+    "¿Hay huelga de metro mañana?",
+    "¿Me conviene más un portátil o un sobremesa para estudiar DAW?",
+    "Pásame este bucle for a un stream de Java.",
+    "¿Quién ganó las últimas elecciones en Alemania?",
+    "Mira en mi carpeta de descargas si está el PDF de matemáticas.",
+    "Organízame un viaje de tres días a Lisboa.",
+    "¿Cuándo es el próximo partido de la selección?",
+]
