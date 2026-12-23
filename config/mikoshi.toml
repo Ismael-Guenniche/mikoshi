@@ -30,6 +30,10 @@ modelo_claude = "sonnet"
 # La única carpeta que Claude puede leer. No puede escribir en ninguna. Si pones otra, con barras normales: "C:/Users/..."
 carpeta_claude = "cache/claude"
 
+[servidor]
+# `mikoshi servidor`, para el móvil. Solo escucha en este PC y en Tailscale: eso no se cambia aquí
+puerto = 7780
+
 # Cómo decirle a la voz las palabras que lee mal: con otra grafía o con fonemas entre [[ ]].
 [pronunciacion]
 mikoshi = "[[mik'oSi]]"

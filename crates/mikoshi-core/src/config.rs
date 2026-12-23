@@ -18,6 +18,8 @@ pub struct Config {
     pub whisper: Hints,
     #[serde(rename = "cerebro", default)]
     pub brain: Brain,
+    #[serde(rename = "servidor", default)]
+    pub server: Server,
     #[serde(rename = "pronunciacion", default)]
     pub pronunciation: BTreeMap<String, String>,
 }
@@ -48,6 +50,20 @@ impl Default for Brain {
             claude_model: "sonnet".into(),
             claude_folder: "cache/claude".into(),
         }
+    }
+}
+
+/// `mikoshi servidor`, para el móvil.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Server {
+    #[serde(rename = "puerto")]
+    pub port: u16,
+}
+
+impl Default for Server {
+    fn default() -> Self {
+        Self { port: 7780 }
     }
 }
 
@@ -149,6 +165,7 @@ impl Config {
             (0.05..=1440.0).contains(&conversation.sleep_min),
             "`descarga_min` debe estar entre 0.05 y 1440"
         );
+        ensure!(config.server.port >= 1024, "`puerto` debe estar entre 1024 y 65535");
         Ok(config)
     }
 }
@@ -170,6 +187,8 @@ mod tests {
         let by_name = BUILTIN.replace("interrupcion = \"voz\"", "interrupcion = \"nombre\"");
         assert_eq!(Config::parse(&by_name).unwrap().conversation.interruption, Interruption::Name);
         assert!(Config::parse(&BUILTIN.replace("= \"voz\"", "= \"grito\"")).is_err());
+        assert_eq!(config.server.port, Server::default().port);
+        assert!(Config::parse(&BUILTIN.replace("puerto = 7780", "puerto = 80")).is_err());
     }
 
     #[test]

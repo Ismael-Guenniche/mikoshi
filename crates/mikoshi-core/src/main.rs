@@ -7,6 +7,7 @@ mod hearing;
 mod link;
 mod recall;
 mod resident;
+mod server;
 mod souls;
 mod source;
 mod talk;
@@ -134,6 +135,12 @@ enum Cmd {
         #[arg(short, long)]
         personaje: Option<String>,
     },
+    /// Atiende al móvil por Tailscale, con una página de prueba
+    Servidor {
+        /// Solo en este PC, sin Tailscale (para pruebas)
+        #[arg(long)]
+        local: bool,
+    },
     /// Pasa a texto un WAV o, sin él, lo que oiga el micro
     Transcribir {
         wav: Option<PathBuf>,
@@ -184,6 +191,7 @@ fn main() -> Result<()> {
             decir(personaje.as_deref(), texto.as_deref(), salida.as_deref(), robot.as_deref(), guardar.as_deref())
         }
         Cmd::Preguntar { texto, personaje } => ask::ask(texto.as_deref(), personaje.as_deref()),
+        Cmd::Servidor { local } => server::serve(local),
         Cmd::Transcribir { wav: Some(wav), .. } => transcribe::from_file(&wav),
         Cmd::Transcribir { wav: None, micro } => transcribe::from_mic(micro.as_deref()),
         Cmd::Robot { wav, preset, guardar, salida } => {
