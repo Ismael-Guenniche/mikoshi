@@ -62,16 +62,6 @@ impl Mind {
         self
     }
 
-    /// El modelo local, para saber si está listo antes de preguntarle.
-    pub fn local(&self) -> &Ollama {
-        &self.ollama
-    }
-
-    /// Si hace falta el modelo local. Lo que nombra a Claude le llega directo.
-    pub fn needs_local(question: &str) -> bool {
-        !names_claude(question)
-    }
-
     /// Contesta o delega. `on_phrase` recibe cada frase en cuanto está entera; con `Break` se calla.
     pub fn ask(&mut self, question: &str, mut on_phrase: impl FnMut(&str) -> ControlFlow<()>) -> Result<Outcome> {
         // Si lo pide por su nombre no hay nada que decidir.
@@ -144,6 +134,16 @@ impl Mind {
         };
         self.remember(question, &said.join(" "));
         Ok(outcome)
+    }
+
+    /// El modelo local, para saber si está listo antes de preguntarle.
+    pub fn local(&self) -> &Ollama {
+        &self.ollama
+    }
+
+    /// Si hace falta el modelo local. Lo que nombra a Claude le llega directo.
+    pub fn needs_local(question: &str) -> bool {
+        !names_claude(question)
     }
 
     /// Le hace a Claude la pregunta que `ask` acaba de delegar. Gasta cuota: avisa antes.

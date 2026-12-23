@@ -53,20 +53,6 @@ impl Default for Brain {
     }
 }
 
-/// `mikoshi servidor`, para el móvil.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct Server {
-    #[serde(rename = "puerto")]
-    pub port: u16,
-}
-
-impl Default for Server {
-    fn default() -> Self {
-        Self { port: 7780 }
-    }
-}
-
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Hints {
@@ -139,6 +125,20 @@ pub fn pick<'a>(phrases: &'a [String], last: Option<&str>) -> &'a str {
     // RandomState usa claves aleatorias: basta para elegir una frase.
     let random = RandomState::new().hash_one(0) as usize;
     options[random % options.len()]
+}
+
+/// `mikoshi servidor`, para el móvil.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Server {
+    #[serde(rename = "puerto")]
+    pub port: u16,
+}
+
+impl Default for Server {
+    fn default() -> Self {
+        Self { port: 7780 }
+    }
 }
 
 impl Config {
