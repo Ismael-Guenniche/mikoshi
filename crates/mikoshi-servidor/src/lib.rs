@@ -5,6 +5,8 @@ mod net;
 mod protocol;
 mod session;
 mod tailscale;
+#[cfg(all(test, windows))]
+mod tests;
 mod token;
 
 pub use net::run;
