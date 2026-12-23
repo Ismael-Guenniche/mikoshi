@@ -15,6 +15,7 @@ Núcleo en **Rust** (ligero y siempre encendido) + servicios en **Python** para 
 - [ ] Fase 4: herramientas y permisos
 - [ ] Fase 5: interfaz Tauri (bandeja, burbuja, panel)
 - [ ] Fase 6: doblaje IA, recordatorios, Aules
+- [ ] Móvil: servidor para usar un Android de terminal (`mikoshi servidor`) — hecho; falta probarlo desde el móvil y el launcher
 
 ## Requisitos (Windows)
 
@@ -66,6 +67,7 @@ cargo build --release
 .\target\release\mikoshi decir "Hola" -r fuerte    # con otro preset robótico
 .\target\release\mikoshi transcribir clip.wav      # pasa un WAV a texto (sin WAV, el micro en directo)
 .\target\release\mikoshi robot clip.wav            # pasa un WAV por el filtro robótico
+.\target\release\mikoshi servidor                  # atiende al móvil por Tailscale
 ```
 
 ### Conversación
@@ -96,6 +98,22 @@ El modelo local contesta lo fácil y lo difícil se lo pasa a Claude Code, que t
 Claude puede buscar en internet y leer `carpeta_claude` (en `config/mikoshi.toml`). No puede escribir archivos ni ejecutar nada.
 Las cuentas y las fechas las hace el código: el modelo solo elige la operación.
 La batería del router está en `crates/mikoshi-core/pruebas/router.toml`: `cargo test --release -p mikoshi-core reparte -- --ignored --nocapture`.
+
+### Móvil
+
+`mikoshi servidor` deja hablar por escrito con Mikoshi desde el móvil. La IA sigue en este PC; el móvil se conecta por Tailscale, que tiene que estar en los dos con la misma cuenta.
+
+1. Arranca el servidor. Escribe la dirección de Tailscale, `http://100.x.y.z:7780`, y dónde ha guardado el token.
+2. Mira el token: `Get-Content $env:LOCALAPPDATA\Mikoshi\token-movil.txt`
+3. Abre esa dirección en el navegador del móvil y pega el token. Solo lo pide la primera vez.
+
+- Solo escucha en este PC y en Tailscale. Sin el token no se entra: no lo compartas ni lo subas.
+- Contesta frase a frase y se puede parar. Recuerda lo hablado hasta que se corta la conexión.
+- Avisa si Ollama no está en marcha o si está cargando el modelo.
+- Antes de gastar cuota de Claude pregunta en el móvil. Claude tiene los mismos permisos que con `mikoshi preguntar`.
+- Tailscale ya deja entrar al móvil. Si aun así Windows saca su aviso del firewall, permítelo solo en redes privadas: si lo cancelas, puede bloquear a Mikoshi.
+
+El protocolo, para escribir otros clientes, está en `docs/MOVIL.md`. Sus pruebas: `cargo test --release -p mikoshi-servidor`.
 
 ### Personajes
 
@@ -136,8 +154,10 @@ crates/
   mikoshi-audio/   micro (cpal), grabación, wake word (rustpotter)
   mikoshi-voz/     oído (cancelación de eco, Silero VAD, Whisper), voz (Piper), filtro robótico y reproducción
   mikoshi-cerebro/ clientes de Ollama y Claude Code, router, cuentas y personalidad: texto que entra, frases que salen
+  mikoshi-servidor/ WebSocket para el móvil: protocolo, token y página de prueba
   mikoshi-core/    binario `mikoshi`: proceso residente y proceso de conversación
 config/           ajustes (mikoshi.toml), personajes (personajes.toml) y presets de voz (robot.toml)
 services/         servicios Python (fases siguientes)
 docs/PLAN.md      plan completo
+docs/MOVIL.md     servidor y protocolo del móvil
 ```
