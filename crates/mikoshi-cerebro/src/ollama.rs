@@ -1,4 +1,4 @@
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{anyhow, bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader};
@@ -14,6 +14,8 @@ const MAX_TOKENS: usize = 300;
 const TEMPERATURE: f32 = 0.3;
 /// Cargar el modelo en frío ha llegado a pasar de un minuto.
 const LOADING: Duration = Duration::from_secs(180);
+/// Preguntarle si está en marcha es inmediato.
+const CHECKING: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Message {
@@ -68,6 +70,18 @@ pub struct ToolCall {
     pub function: Call,
 }
 
+/// Los modelos que Ollama tiene en memoria.
+#[derive(Deserialize)]
+struct Loaded {
+    #[serde(default)]
+    models: Vec<LoadedModel>,
+}
+
+#[derive(Deserialize)]
+struct LoadedModel {
+    name: String,
+}
+
 impl Ollama {
     /// `keep`: cuánto se queda el modelo cargado sin usarse.
     pub fn new(url: &str, model: &str, keep: Duration) -> Self {
@@ -117,6 +131,27 @@ impl Ollama {
             bail!("Ollama responde {status}: {text}");
         }
         read_stream(BufReader::new(response.body_mut().as_reader()), &mut on_text)
+    }
+
+    /// Si el modelo está ya en memoria. Falla si Ollama no está en marcha.
+    pub fn is_loaded(&self) -> Result<bool> {
+        let request = self.agent.get(format!("{}/api/ps", self.url));
+        let mut response = request
+            .config()
+            .timeout_global(Some(CHECKING))
+            .build()
+            .call()
+            .map_err(|e| anyhow!("Ollama no está en marcha en {} ({e})", self.url))?;
+        ensure!(response.status().is_success(), "Ollama responde {}", response.status());
+        let text = response.body_mut().read_to_string()?;
+        let loaded: Loaded = serde_json::from_str(&text).context("Respuesta de Ollama ilegible")?;
+        // Sin etiqueta es ":latest".
+        Ok(loaded.models.iter().any(|m| m.name == self.model || m.name.strip_suffix(":latest") == Some(&self.model)))
+    }
+
+    /// Lo carga en memoria sin preguntarle nada: con la conversación vacía, Ollama solo hace eso.
+    pub fn load(&self) -> Result<()> {
+        self.chat(&[], &json!([]), |_| ControlFlow::Continue(())).map(|_| ())
     }
 
     fn unreachable(&self, error: ureq::Error) -> anyhow::Error {
@@ -198,6 +233,8 @@ mod tests {
         // Puerto 9 (discard): nadie escucha ahí.
         let ollama = Ollama::new("http://127.0.0.1:9", "x", Duration::from_secs(1));
         let error = ollama.chat(&[], &json!([]), |_| ControlFlow::Continue(())).unwrap_err();
+        assert!(error.to_string().contains("no está en marcha"), "{error}");
+        let error = ollama.is_loaded().unwrap_err();
         assert!(error.to_string().contains("no está en marcha"), "{error}");
     }
 }
