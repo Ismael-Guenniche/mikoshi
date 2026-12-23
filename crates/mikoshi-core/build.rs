@@ -14,6 +14,8 @@ fn main() {
     if std::env::var_os("CARGO_FEATURE_CUDA").is_some() {
         delay_load("cublas64_13.dll");
         delay_load("nvcuda.dll");
+        // Hoy nadie importa nvcuda.dll y el enlazador avisa de que no hay nada que diferir.
+        println!("cargo:rustc-link-arg-bins=/IGNORE:4199");
         copy_cuda_dlls();
     }
 }
