@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/mikoshi-core", "crates/mikoshi-audio", "crates/mikoshi-voz", "crates/mikoshi-cerebro"]
+members = ["crates/mikoshi-core", "crates/mikoshi-audio", "crates/mikoshi-voz", "crates/mikoshi-cerebro", "crates/mikoshi-servidor"]
 
 [workspace.package]
 version = "0.1.0"
@@ -20,7 +20,11 @@ toml = "0.9"
 rustpotter = { version = "3.0.2", default-features = false }
 clap = { version = "4", features = ["derive"] }
 ctrlc = "3"
+# El token del servidor sale del generador aleatorio de Windows
+getrandom = "0.4"
 sonora = "0.3"
+# WebSocket del servidor para el móvil. Sin TLS: Tailscale ya cifra
+tungstenite = "0.30"
 # Solo habla con Ollama, en este PC: sin TLS
 ureq = { version = "3", default-features = false }
 win32job = "2"
@@ -28,6 +32,7 @@ whisper-rs = "0.16.0"
 windows = { version = "0.62.2", features = ["Media_Core", "Media_SpeechSynthesis", "Storage_Streams", "Foundation_Collections"] }
 mikoshi-audio = { path = "crates/mikoshi-audio" }
 mikoshi-cerebro = { path = "crates/mikoshi-cerebro" }
+mikoshi-servidor = { path = "crates/mikoshi-servidor" }
 mikoshi-voz = { path = "crates/mikoshi-voz" }
 
 [profile.release]
